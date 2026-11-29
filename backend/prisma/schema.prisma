@@ -1,0 +1,1057 @@
+// 6amMart backend — Prisma schema.
+// PostGIS is enabled for geo/zone features (store/zone matching). Auth models below.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+enum SocialMedium {
+  google
+  facebook
+  apple
+}
+
+enum OtpPurpose {
+  phone_verification
+  password_reset
+  email_verification
+}
+
+/// A marketplace customer. Mirrors the fields the Flutter client sends/reads:
+/// f_name, l_name, phone, email, password, ref_code, is_phone_verified.
+model Customer {
+  id              Int           @id @default(autoincrement())
+  fName           String?       @map("f_name")
+  lName           String?       @map("l_name")
+  phone           String        @unique
+  email           String?       @unique
+  password        String? // argon2 hash; null for social-only accounts
+  isPhoneVerified Boolean       @default(false) @map("is_phone_verified")
+  isEmailVerified Boolean       @default(false) @map("is_email_verified")
+  refCode         String        @unique @map("ref_code")
+  referredBy      String?       @map("referred_by")
+  socialMedium    SocialMedium? @map("social_medium")
+  socialUniqueId  String?       @map("social_unique_id")
+  cmFirebaseToken String?       @map("cm_firebase_token")
+  image           String?
+  notificationOn  Boolean       @default(true) @map("notification_on")
+  walletBalance   Decimal       @default(0) @map("wallet_balance") @db.Decimal(14, 2)
+  loyaltyPoint    Int           @default(0) @map("loyalty_point")
+  status          Boolean       @default(true)
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  interestCategoryIds Int[] @default([]) @map("interest_category_ids")
+
+  refreshTokens RefreshToken[]
+  addresses     CustomerAddress[]
+  cartItems     CartItem[]
+  favourites    Favourite[]
+
+  @@index([socialMedium, socialUniqueId])
+  @@map("customers")
+}
+
+/// A saved customer delivery address. Wire keys mirror the Flutter AddressModel:
+/// address_type, contact_person_number/name/email, additional_address, road (streetNumber),
+/// house, floor, zone_id, zone_ids, area_ids. Lat/lng are stored as strings to match the
+/// client exactly, plus a PostGIS point for geo queries (nearest store, zone matching).
+model CustomerAddress {
+  id                  Int      @id @default(autoincrement())
+  customerId          Int      @map("customer_id")
+  addressType         String?  @map("address_type")
+  contactPersonName   String?  @map("contact_person_name")
+  contactPersonNumber String?  @map("contact_person_number")
+  contactPersonEmail  String?  @map("contact_person_email")
+  address             String?
+  additionalAddress   String?  @map("additional_address")
+  latitude            String?
+  longitude           String?
+  zoneId              Int?     @map("zone_id")
+  zoneIds             Int[]    @default([]) @map("zone_ids")
+  areaIds             Int[]    @default([]) @map("area_ids")
+  road                String?
+  house               String?
+  floor               String?
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([zoneId])
+  @@map("customer_addresses")
+}
+
+/// Anonymous guest session. On login the client sends guest_id to merge the guest's
+/// cart/orders into the authenticated customer.
+model Guest {
+  id              String   @id // uuid, exposed to the client as guest_id
+  fcmToken        String?  @map("fcm_token")
+  contactNumber   String?  @map("contact_number")
+  mergedCustomer  Int?     @map("merged_customer")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  cartItems CartItem[]
+
+  @@map("guests")
+}
+
+/// A single cart line. Owned by EITHER a customer (customerId) or a guest (guestId),
+/// matching the client's bearer-or-guest_id model. Mirrors OnlineCartModel wire keys.
+/// The embedded `item` object resolves to null until the item module exists; itemId /
+/// itemCampaignId keep the linkage. Variation/addon structures are stored as JSON since
+/// their shape is driven by the item/campaign payloads (food vs product variations).
+model CartItem {
+  id             Int      @id @default(autoincrement())
+  customerId     Int?     @map("customer_id")
+  guestId        String?  @map("guest_id")
+  moduleId       Int?     @map("module_id")
+  itemId         Int?     @map("item_id")
+  itemCampaignId Int?     @map("item_campaign_id")
+  itemType       String?  @map("item_type")
+  model          String?
+  price          Decimal  @default(0) @db.Decimal(14, 2)
+  quantity       Int      @default(1)
+  variant        String?
+  variation      Json? // array of { name, values:{ label:[...] } } or product variations
+  addOnIds       Int[]    @default([]) @map("add_on_ids")
+  addOnQtys      Int[]    @default([]) @map("add_on_qtys")
+  addOns         Json?    @map("add_ons")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  guest    Guest?    @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([guestId])
+  @@map("cart_items")
+}
+
+/// Rotating refresh tokens (hashed). Professional addition over the client's single
+/// bearer token; enables /auth/refresh and /auth/logout without breaking the app.
+model RefreshToken {
+  id         String    @id @default(uuid())
+  customerId Int       @map("customer_id")
+  tokenHash  String    @map("token_hash")
+  userAgent  String?   @map("user_agent")
+  ip         String?
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+/// OTP challenges for phone/email verification and password reset. The code is stored
+/// hashed; Redis holds the fast-path copy with TTL, this table is the audit/fallback.
+model OtpChallenge {
+  id        String     @id @default(uuid())
+  phone     String?
+  email     String?
+  purpose   OtpPurpose
+  codeHash  String     @map("code_hash")
+  resetToken String?   @map("reset_token")
+  consumed  Boolean    @default(false)
+  attempts  Int        @default(0)
+  expiresAt DateTime   @map("expires_at")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@index([phone, purpose])
+  @@index([email, purpose])
+  @@map("otp_challenges")
+}
+
+/// A store/vendor. Mirrors the Flutter Store model (the single large shared surface
+/// read across banner/cart/checkout/category/search/item/order). Geo stored as strings to
+/// match the client, plus a PostGIS point for zone/nearest queries. Discount and schedules
+/// are relations; categoryIds is a scalar array.
+model Store {
+  id                   Int      @id @default(autoincrement())
+  name                 String
+  phone                String?
+  email                String?
+  logo                 String?
+  latitude             String?
+  longitude            String?
+  address              String?
+  minimumOrder         Decimal  @default(0) @map("minimum_order") @db.Decimal(14, 2)
+  currency             String?
+  freeDelivery         Boolean  @default(false) @map("free_delivery")
+  coverPhoto           String?  @map("cover_photo")
+  delivery             Boolean  @default(true)
+  takeAway             Boolean  @default(false) @map("take_away")
+  scheduleOrder        Boolean  @default(false) @map("schedule_order")
+  avgRating            Float    @default(0) @map("avg_rating")
+  tax                  Float    @default(0)
+  ratingCount          Int      @default(0) @map("rating_count")
+  featured             Int      @default(0)
+  zoneId               Int?     @map("zone_id")
+  selfDeliverySystem   Int      @default(0) @map("self_delivery_system")
+  posSystem            Boolean  @default(false) @map("pos_system")
+  minimumShippingCharge Decimal @default(0) @map("minimum_shipping_charge") @db.Decimal(14, 2)
+  maximumShippingCharge Decimal @default(0) @map("maximum_shipping_charge") @db.Decimal(14, 2)
+  perKmShippingCharge  Decimal  @default(0) @map("per_km_shipping_charge") @db.Decimal(14, 2)
+  open                 Int      @default(1)
+  active               Boolean  @default(true)
+  deliveryTime         String?  @map("delivery_time")
+  categoryIds          Int[]    @default([]) @map("category_ids")
+  veg                  Int      @default(0)
+  nonVeg               Int      @default(0) @map("non_veg")
+  moduleId             Int?     @map("module_id")
+  orderPlaceToScheduleInterval Int @default(0) @map("order_place_to_schedule_interval")
+  vendorId             Int?     @map("vendor_id")
+  prescriptionOrder    Boolean  @default(false) @map("prescription_order")
+  cutlery              Boolean  @default(false)
+  slug                 String?  @unique
+  announcement         Int      @default(0)
+  announcementMessage  String?  @map("announcement_message")
+  featuredStore        Boolean  @default(false) @map("featured_store")
+  popular              Int      @default(0)
+  newStore             Boolean  @default(false) @map("new_store")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  discounts StoreDiscount[]
+  schedules StoreSchedule[]
+  items     Item[]
+  banners   StoreBanner[]
+
+  @@index([moduleId, zoneId])
+  @@index([featured])
+  @@index([slug])
+  @@map("stores")
+}
+
+/// Store-level discount window. Mirrors the Flutter Store.Discount.
+model StoreDiscount {
+  id           Int      @id @default(autoincrement())
+  storeId      Int      @map("store_id")
+  startDate    String?  @map("start_date")
+  endDate      String?  @map("end_date")
+  startTime    String?  @map("start_time")
+  endTime      String?  @map("end_time")
+  minPurchase  Decimal  @default(0) @map("min_purchase") @db.Decimal(14, 2)
+  maxDiscount  Decimal  @default(0) @map("max_discount") @db.Decimal(14, 2)
+  discount     Decimal  @default(0) @db.Decimal(14, 2)
+  discountType String   @default("percent") @map("discount_type")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
+  @@map("store_discounts")
+}
+
+/// A store's weekly opening schedule. day = 0..6; times as HH:mm.
+model StoreSchedule {
+  id          Int    @id @default(autoincrement())
+  storeId     Int    @map("store_id")
+  day         Int
+  openingTime String @map("opening_time")
+  closingTime String @map("closing_time")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
+  @@map("store_schedules")
+}
+
+/// A store-page banner (served by GET /banners/:storeId).
+model StoreBanner {
+  id        Int      @id @default(autoincrement())
+  storeId   Int      @map("store_id")
+  image     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
+  @@map("store_banners")
+}
+
+enum ItemDiscountType {
+  percent
+  amount
+}
+
+/// A sellable item/product. The single large shared surface (banner/cart/category/search/
+/// flash_sale/store/order read it). Dynamic structures (variations, food variations,
+/// add-ons, choice options, category ids, images) are JSON since their shape is driven by
+/// module type (food vs grocery/pharmacy/ecommerce).
+model Item {
+  id                 Int      @id @default(autoincrement())
+  name               String
+  description        String?
+  image              String?
+  images             String[] @default([])
+  categoryId         Int?     @map("category_id")
+  categoryIds        Json?    @map("category_ids") // [{ id }]
+  variations         Json? // grocery/ecommerce variations
+  foodVariations     Json?    @map("food_variations")
+  addOns             Json?    @map("add_ons")
+  choiceOptions      Json?    @map("choice_options")
+  price              Decimal  @default(0) @db.Decimal(14, 2)
+  tax                Float    @default(0)
+  discount           Decimal  @default(0) @db.Decimal(14, 2)
+  discountType       String?  @map("discount_type")
+  availableTimeStarts String? @map("available_time_starts")
+  availableTimeEnds  String?  @map("available_time_ends")
+  availableDateStarts String? @map("available_date_starts")
+  storeId            Int?     @map("store_id")
+  storeName          String?  @map("store_name")
+  zoneId             Int?     @map("zone_id")
+  storeDiscount      Decimal  @default(0) @map("store_discount") @db.Decimal(14, 2)
+  scheduleOrder      Boolean  @default(false) @map("schedule_order")
+  avgRating          Float    @default(0) @map("avg_rating")
+  ratingCount        Int      @default(0) @map("rating_count")
+  reviewCount        Int      @default(0) @map("review_count")
+  veg                Int      @default(0)
+  moduleId           Int?     @map("module_id")
+  moduleType         String?  @map("module_type")
+  unitType           String?  @map("unit_type")
+  stock              Int      @default(0)
+  organic            Int      @default(0)
+  maximumCartQuantity Int?    @map("maximum_cart_quantity")
+  flashSale          Int      @default(0) @map("flash_sale")
+  popular            Int      @default(0)
+  recommended        Boolean  @default(false)
+  basicMedicine      Boolean  @default(false) @map("basic_medicine")
+  commonConditionId  Int?     @map("common_condition_id")
+  status             Boolean  @default(true)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  store Store? @relation(fields: [storeId], references: [id])
+
+  @@index([storeId])
+  @@index([categoryId])
+  @@index([moduleId, zoneId])
+  @@index([commonConditionId])
+  @@map("items")
+}
+
+/// A pharmacy "common condition" (e.g. fever, cold) grouping items.
+model CommonCondition {
+  id        Int      @id @default(autoincrement())
+  name      String
+  image     String?
+  moduleId  Int?     @map("module_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([moduleId])
+  @@map("common_conditions")
+}
+
+/// A flash sale campaign (admin-configured). Mirrors the Flutter FlashSaleModel wire
+/// keys. Active products are the discounted items in the sale window; the embedded `item`
+/// resolves once the item module exists (itemId keeps the linkage).
+model FlashSale {
+  id                      Int      @id @default(autoincrement())
+  moduleId                Int?     @map("module_id")
+  title                   String?
+  isPublish               Int      @default(1) @map("is_publish")
+  adminDiscountPercentage Int      @default(0) @map("admin_discount_percentage")
+  vendorDiscountPercentage Int     @default(0) @map("vendor_discount_percentage")
+  startDate               DateTime? @map("start_date")
+  endDate                 DateTime? @map("end_date")
+  status                  Boolean  @default(true)
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  products FlashSaleProduct[]
+
+  @@index([moduleId])
+  @@index([isPublish])
+  @@map("flash_sales")
+}
+
+/// One discounted item inside a flash sale (the Flutter ActiveProducts / Products).
+model FlashSaleProduct {
+  id             Int      @id @default(autoincrement())
+  flashSaleId    Int      @map("flash_sale_id")
+  itemId         Int      @map("item_id")
+  stock          Int      @default(0)
+  sold           Int      @default(0)
+  availableStock Int      @default(0) @map("available_stock")
+  discountType   String   @default("percent") @map("discount_type")
+  discount       Decimal  @default(0) @db.Decimal(14, 2)
+  discountAmount Decimal  @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  price          Decimal  @default(0) @db.Decimal(14, 2)
+  status         Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  flashSale FlashSale @relation(fields: [flashSaleId], references: [id], onDelete: Cascade)
+
+  @@index([flashSaleId])
+  @@index([itemId])
+  @@map("flash_sale_products")
+}
+
+/// A customer notification. The client reads a nested `data` object (title, description,
+/// image, type) plus top-level id/timestamps. Targeting: a row is either broadcast to a
+/// zone (zoneId) or addressed to one customer (customerId). The unread badge is derived
+/// client-side (list length vs a locally-stored seen count).
+model AppNotification {
+  id          Int      @id @default(autoincrement())
+  customerId  Int?     @map("customer_id")
+  zoneId      Int?     @map("zone_id")
+  moduleId    Int?     @map("module_id")
+  title       String?
+  description String?
+  image       String?
+  type        String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([customerId])
+  @@index([zoneId])
+  @@map("app_notifications")
+}
+
+/// A taxi vehicle brand (admin-configured). Wire keys mirror the Flutter BrandModel.
+model VehicleBrand {
+  id          Int      @id @default(autoincrement())
+  moduleId    Int?     @map("module_id")
+  name        String
+  logo        String?
+  description String?
+  status      Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  vehicles Vehicle[]
+
+  @@map("vehicle_brands")
+}
+
+/// A bookable taxi vehicle. Wire keys mirror the Flutter VehicleModel. Images/documents
+/// are string arrays; geo is used for nearest-vehicle matching.
+model Vehicle {
+  id                 Int      @id @default(autoincrement())
+  vehicleBrandId     Int?     @map("vehicle_brand_id")
+  vehicleCategoryId  Int?     @map("vehicle_category_id")
+  vehicleModelId     Int?     @map("vehicle_model_id")
+  name               String?
+  engineCapacity     String?  @map("engine_capacity")
+  airCondition       Int      @default(0) @map("air_condition")
+  transmissionType   String?  @map("transmission_type")
+  fuelType           String?  @map("fuel_type")
+  vinNumber          String?  @map("vin_number")
+  licensePlateNumber String?  @map("license_plate_number")
+  mileageType        String?  @map("mileage_type")
+  hatchbagCapacity   Int?     @map("hatchbag_capacity")
+  seatingCapacity    Int?     @map("seating_capacity")
+  licenseExpDate     String?  @map("license_exp_date")
+  carImages          String[] @default([]) @map("car_images")
+  documents          String[] @default([])
+  moduleId           Int?     @map("module_id")
+  providerId         Int?     @map("provider_id")
+  zoneId             Int?     @map("zone_id")
+  avgRating          Float    @default(0) @map("avg_rating")
+  ratingCount        Int      @default(0) @map("rating_count")
+  topRated           Boolean  @default(false) @map("top_rated")
+  fare               Decimal  @default(0) @db.Decimal(14, 2)
+  status             Int      @default(1)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  brand VehicleBrand? @relation(fields: [vehicleBrandId], references: [id])
+
+  @@index([vehicleBrandId])
+  @@index([moduleId, zoneId])
+  @@index([topRated])
+  @@map("vehicles")
+}
+
+/// A placed taxi trip. Reuses the order-style money/status fields. Pickup/destination are
+/// coordinate pairs; vehicle links the booked vehicle.
+model Trip {
+  id              Int      @id @default(autoincrement())
+  customerId      Int      @map("user_id")
+  vehicleId       Int?     @map("vehicle_id")
+  orderAmount     Decimal  @default(0) @map("order_amount") @db.Decimal(14, 2)
+  couponDiscountAmount Decimal @default(0) @map("coupon_discount_amount") @db.Decimal(14, 2)
+  couponDiscountTitle  String? @map("coupon_discount_title")
+  paymentStatus   String   @default("unpaid") @map("payment_status")
+  orderStatus     String   @default("pending") @map("order_status")
+  paymentMethod   String?  @map("payment_method")
+  distance        Decimal  @default(0) @db.Decimal(10, 3)
+  estimatedFare   Decimal  @default(0) @map("estimated_fare") @db.Decimal(14, 2)
+  fareCategory    String?  @map("fare_category")
+  startLatitude   String?  @map("start_latitude")
+  startLongitude  String?  @map("start_longitude")
+  endLatitude     String?  @map("end_latitude")
+  endLongitude    String?  @map("end_longitude")
+  pickupAddress   String?  @map("pickup_address")
+  destinationAddress String? @map("destination_address")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([customerId])
+  @@index([orderStatus])
+  @@map("trips")
+}
+
+/// A wallet add-fund bonus offer (admin-configured). Wire keys mirror the Flutter
+/// FundBonusModel. A bonus applies when the added amount >= minimum_add_amount, within
+/// the active date window.
+model WalletBonus {
+  id                Int      @id @default(autoincrement())
+  title             String?
+  description       String?
+  bonusType         String?  @map("bonus_type") // percentage | amount
+  bonusAmount       Decimal  @default(0) @map("bonus_amount") @db.Decimal(14, 2)
+  minimumAddAmount  Decimal  @default(0) @map("minimum_add_amount") @db.Decimal(14, 2)
+  maximumBonusAmount Decimal @default(0) @map("maximum_bonus_amount") @db.Decimal(14, 2)
+  startDate         String?  @map("start_date")
+  endDate           String?  @map("end_date")
+  status            Int      @default(1)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("wallet_bonuses")
+}
+
+enum LoyaltyTransactionType {
+  order_place
+  point_to_wallet
+  admin_bonus
+  refund
+}
+
+/// A loyalty-point ledger entry. Wire keys mirror the Flutter loyalty transaction
+/// (user_id, transaction_id, credit, debit, admin_bonus, balance, transaction_type,
+/// reference). Point-to-wallet conversion debits points and credits wallet balance.
+model LoyaltyTransaction {
+  id              Int      @id @default(autoincrement())
+  customerId      Int      @map("user_id")
+  transactionId   String   @unique @map("transaction_id")
+  credit          Decimal  @default(0) @db.Decimal(14, 2)
+  debit           Decimal  @default(0) @db.Decimal(14, 2)
+  adminBonus      Decimal  @default(0) @map("admin_bonus") @db.Decimal(14, 2)
+  balance         Decimal  @default(0) @db.Decimal(14, 2)
+  transactionType String   @map("transaction_type")
+  reference       String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([customerId])
+  @@map("loyalty_transactions")
+}
+
+/// A customer's wishlist entry — either a favourite item or a favourite store. The
+/// GET /customer/wish-list payload groups these into { item: [...], store: [...] }; the
+/// full item/store objects resolve once those modules exist (itemId/storeId keep the link).
+model Favourite {
+  id         Int      @id @default(autoincrement())
+  customerId Int      @map("customer_id")
+  itemId     Int?     @map("item_id")
+  storeId    Int?     @map("store_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, itemId])
+  @@unique([customerId, storeId])
+  @@index([customerId])
+  @@map("favourites")
+}
+
+enum CouponType {
+  default
+  first_order
+  free_delivery
+  store_wise
+  zone_wise
+}
+
+enum CouponDiscountType {
+  percent
+  amount
+}
+
+/// A discount coupon. Wire keys mirror the Flutter CouponModel. `couponType` includes a
+/// `taxi` flavor via the isTaxi flag so the same table serves /coupon/list and
+/// /coupon/list/taxi. The embedded `store` is a minimal {id,name} until the store module
+/// resolves it fully. Per-customer usage is tracked in CouponUsage for the limit check.
+model Coupon {
+  id           Int      @id @default(autoincrement())
+  title        String?
+  code         String   @unique
+  startDate    String?  @map("start_date")
+  expireDate   String?  @map("expire_date")
+  minPurchase  Decimal  @default(0) @map("min_purchase") @db.Decimal(14, 2)
+  maxDiscount  Decimal  @default(0) @map("max_discount") @db.Decimal(14, 2)
+  discount     Decimal  @default(0) @db.Decimal(14, 2)
+  discountType String   @default("amount") @map("discount_type") // percent | amount
+  couponType   String   @default("default") @map("coupon_type")
+  limit        Int?     // per-customer usage limit
+  data         String?
+  storeId      Int?     @map("store_id")
+  storeName    String?  @map("store_name")
+  moduleId     Int?     @map("module_id")
+  zoneId       Int?     @map("zone_id")
+  isTaxi       Boolean  @default(false) @map("is_taxi")
+  status       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  usages CouponUsage[]
+
+  @@index([code])
+  @@index([isTaxi])
+  @@index([storeId])
+  @@map("coupons")
+}
+
+/// Records each time a customer uses a coupon (drives the per-customer `limit` check).
+model CouponUsage {
+  id         Int      @id @default(autoincrement())
+  couponId   Int      @map("coupon_id")
+  customerId Int      @map("customer_id")
+  usedCount  Int      @default(1) @map("used_count")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  @@unique([couponId, customerId])
+  @@index([customerId])
+  @@map("coupon_usages")
+}
+
+enum OrderType {
+  delivery
+  take_away
+  parcel
+}
+
+enum OrderStatus {
+  pending
+  confirmed
+  processing
+  handover
+  picked_up
+  delivered
+  canceled
+  refund_requested
+  refunded
+  failed
+}
+
+/// A placed order (created at checkout; read by the order module). `orderAmount` and the
+/// money fields mirror the place-order body. Cart lines are snapshotted into OrderDetail.
+model Order {
+  id              Int         @id @default(autoincrement())
+  customerId      Int?        @map("customer_id")
+  guestId         String?     @map("guest_id")
+  storeId         Int?        @map("store_id")
+  orderType       String      @default("delivery") @map("order_type")
+  paymentMethod   String      @map("payment_method")
+  orderStatus     String      @default("pending") @map("order_status")
+  paymentStatus   String      @default("unpaid") @map("payment_status")
+  orderAmount     Decimal     @default(0) @map("order_amount") @db.Decimal(14, 2)
+  couponCode      String?     @map("coupon_code")
+  couponDiscount  Decimal     @default(0) @map("coupon_discount_amount") @db.Decimal(14, 2)
+  discountAmount  Decimal     @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  taxAmount       Decimal     @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  deliveryCharge  Decimal     @default(0) @map("delivery_charge") @db.Decimal(14, 2)
+  dmTips          Decimal     @default(0) @map("dm_tips") @db.Decimal(14, 2)
+  distance        Decimal     @default(0) @db.Decimal(10, 3)
+  scheduleAt      DateTime?   @map("schedule_at")
+  orderNote       String?     @map("order_note")
+  deliveryInstruction String? @map("delivery_instruction")
+  unavailableItemNote String? @map("unavailable_item_note")
+  cutlery         Boolean     @default(false)
+  partialPayment  Boolean     @default(false) @map("partial_payment")
+  isBuyNow        Boolean     @default(false) @map("is_buy_now")
+  isPrescription  Boolean     @default(false) @map("is_prescription")
+  prescriptionImages String[] @default([]) @map("prescription_images")
+  orderAttachment String?     @map("order_attachment")
+  // delivery address snapshot
+  address         String?
+  addressType     String?     @map("address_type")
+  contactPersonName   String? @map("contact_person_name")
+  contactPersonNumber String? @map("contact_person_number")
+  contactPersonEmail  String? @map("contact_person_email")
+  latitude        String?
+  longitude       String?
+  road            String?
+  house           String?
+  floor           String?
+  senderZoneId    Int?        @map("sender_zone_id")
+  parcelCategoryId Int?       @map("parcel_category_id")
+  chargePayer     String?     @map("charge_payer")
+  receiverDetails Json?       @map("receiver_details")
+  couponDiscountTitle String? @map("coupon_discount_title")
+  otp             String?
+  // order-status timeline timestamps (client reads these for the tracking view)
+  pendingAt       DateTime?   @map("pending")
+  acceptedAt      DateTime?   @map("accepted")
+  confirmedAt     DateTime?   @map("confirmed")
+  processingAt    DateTime?   @map("processing")
+  handoverAt      DateTime?   @map("handover")
+  pickedUpAt      DateTime?   @map("picked_up")
+  deliveredAt     DateTime?   @map("delivered")
+  canceledAt      DateTime?   @map("canceled")
+  refundRequestedAt DateTime? @map("refund_requested")
+  refundedAt      DateTime?   @map("refunded")
+  cancellationReason String?  @map("cancellation_reason")
+  refundReason    String?     @map("refund_reason")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  details OrderDetail[]
+
+  @@index([customerId])
+  @@index([guestId])
+  @@index([storeId])
+  @@index([orderStatus])
+  @@map("orders")
+}
+
+/// A snapshot of one cart line at order time.
+model OrderDetail {
+  id             Int      @id @default(autoincrement())
+  orderId        Int      @map("order_id")
+  itemId         Int?     @map("item_id")
+  itemCampaignId Int?     @map("item_campaign_id")
+  itemType       String?  @map("item_type")
+  price          Decimal  @default(0) @db.Decimal(14, 2)
+  quantity       Int      @default(1)
+  variant        String?
+  variation      Json?
+  addOnIds       Int[]    @default([]) @map("add_on_ids")
+  addOnQtys      Int[]    @default([]) @map("add_on_qtys")
+  addOns         Json?    @map("add_ons")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_details")
+}
+
+/// A customer review of an item (or a delivery man). Store reviews are aggregated from
+/// item reviews for a store. Wire keys for the list mirror the Flutter ReviewModel.
+model Review {
+  id            Int      @id @default(autoincrement())
+  customerId    Int      @map("customer_id")
+  itemId        Int?     @map("item_id")
+  storeId       Int?     @map("store_id")
+  deliveryManId Int?     @map("delivery_man_id")
+  orderId       Int?     @map("order_id")
+  comment       String?
+  rating        Int      @default(0)
+  attachment    String[] @default([])
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([storeId])
+  @@index([itemId])
+  @@index([deliveryManId])
+  @@map("reviews")
+}
+
+/// A parcel-delivery category (document, food, fragile, ...) with per-km/minimum shipping
+/// charges. Wire keys mirror the Flutter ParcelCategoryModel.
+model ParcelCategory {
+  id                          Int      @id @default(autoincrement())
+  name                        String
+  image                       String?
+  description                 String?
+  parcelPerKmShippingCharge   Decimal  @default(0) @map("parcel_per_km_shipping_charge") @db.Decimal(14, 2)
+  parcelMinimumShippingCharge Decimal  @default(0) @map("parcel_minimum_shipping_charge") @db.Decimal(14, 2)
+  status                      Boolean  @default(true)
+  createdAt                   DateTime @default(now()) @map("created_at")
+  updatedAt                   DateTime @updatedAt @map("updated_at")
+
+  @@map("parcel_categories")
+}
+
+/// A parcel-handling instruction shown at checkout.
+model ParcelInstruction {
+  id          Int      @id @default(autoincrement())
+  instruction String
+  status      Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("parcel_instructions")
+}
+
+/// Admin-configured order cancellation / refund reasons, surfaced to the client.
+model OrderReason {
+  id        Int      @id @default(autoincrement())
+  reason    String
+  // 'cancel' (type=customer cancellation) or 'refund'
+  kind      String
+  userType  String   @default("customer") @map("user_type")
+  status    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([kind])
+  @@map("order_reasons")
+}
+
+/// The offline-payment info a customer submits for an order (method chosen + the dynamic
+/// per-method input fields). Stored once per order; update overwrites it.
+model OfflinePaymentInfo {
+  id           Int      @id @default(autoincrement())
+  orderId      Int      @unique @map("order_id")
+  methodId     Int?     @map("method_id")
+  customerNote String?  @map("customer_note")
+  // dynamic per-method customer-input values (keyed by the method's customer_input names)
+  info         Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("offline_payment_infos")
+}
+
+/// Offline payment method definition (admin-configured). Served to checkout/payment.
+model OfflinePaymentMethod {
+  id                 Int      @id @default(autoincrement())
+  methodName         String   @map("method_name")
+  methodFields       Json?    @map("method_fields") // [{ input_name, input_data }]
+  methodInformations Json?    @map("method_informations") // [{ customer_input, customer_placeholder, is_required }]
+  status             Int      @default(1)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("offline_payment_methods")
+}
+
+enum ChatPartyType {
+  customer
+  admin
+  vendor
+  delivery_man
+}
+
+/// A chat conversation between the customer and one counterparty (admin/vendor/
+/// delivery_man). Mirrors the Flutter Conversation model wire keys. The counterparty is
+/// identified by (receiverType, receiverId); its profile is resolved into the `receiver`
+/// embed from the owning module once those exist.
+model Conversation {
+  id           Int           @id @default(autoincrement())
+  senderId     Int           @map("sender_id") // the customer
+  senderType   ChatPartyType @default(customer) @map("sender_type")
+  receiverId   Int           @map("receiver_id")
+  receiverType ChatPartyType @map("receiver_type")
+  lastMessageId   Int?       @map("last_message_id")
+  lastMessageTime DateTime?  @map("last_message_time")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  messages ChatMessage[]
+
+  @@unique([senderId, senderType, receiverId, receiverType])
+  @@index([senderId])
+  @@index([receiverId, receiverType])
+  @@map("conversations")
+}
+
+/// A single chat message. `files` holds uploaded image paths; it is serialized to the
+/// wire as a JSON-encoded string under the key `file` (the client jsonDecodes it).
+model ChatMessage {
+  id             Int           @id @default(autoincrement())
+  conversationId Int           @map("conversation_id")
+  senderId       Int           @map("sender_id")
+  senderType     ChatPartyType @map("sender_type")
+  message        String?
+  files          String[]      @default([])
+  isSeen         Int           @default(0) @map("is_seen")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@map("chat_messages")
+}
+
+/// Product category. Self-referencing: top-level categories have parentId = 0/null;
+/// subcategories ("childes") point at their parent. Mirrors the Flutter CategoryModel
+/// (id, name, parent_id, position, image, created_at, updated_at). Scoped by module.
+model Category {
+  id        Int      @id @default(autoincrement())
+  name      String
+  parentId  Int      @default(0) @map("parent_id")
+  moduleId  Int?     @map("module_id")
+  position  Int      @default(0)
+  image     String?
+  status    Boolean  @default(true)
+  priority  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([parentId])
+  @@index([moduleId])
+  @@map("categories")
+}
+
+enum BannerType {
+  store_wise
+  item_wise
+  default
+  featured
+  taxi
+}
+
+/// Home/promotional banners. The client's /banners payload embeds a full store/item
+/// object keyed by `type`; until the store/item modules exist those relations resolve
+/// to null and only the linkage ids are stored. Filtered by module + zone at query time.
+model Banner {
+  id        Int        @id @default(autoincrement())
+  title     String?
+  type      String     @default("default") // store_wise | item_wise | default
+  image     String?
+  link      String?
+  moduleId  Int?       @map("module_id")
+  zoneId    Int?       @map("zone_id")
+  storeId   Int?       @map("store_id")
+  itemId    Int?       @map("item_id")
+  featured  Boolean    @default(false)
+  isTaxi    Boolean    @default(false) @map("is_taxi")
+  status    Boolean    @default(true)
+  position  Int        @default(0)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  @@index([moduleId, zoneId])
+  @@index([featured])
+  @@index([isTaxi])
+  @@map("banners")
+}
+
+/// "Other banners" (parcel/promotional). Stored as typed key/value rows the client
+/// reads from GET /other-banners. `key` identifies the slot; `value` is the image url.
+model OtherBanner {
+  id        Int      @id @default(autoincrement())
+  moduleId  Int?     @map("module_id")
+  key       String
+  value     String?
+  type      String?
+  status    Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([moduleId])
+  @@index([key])
+  @@map("other_banners")
+}
+
+/// Singleton-ish promotional config surfaced on GET /other-banners (superset keys so the
+/// client's PromotionalBanner parser and ParcelOtherBanner parser both bind).
+model PromotionalBannerConfig {
+  id                   Int      @id @default(autoincrement())
+  promotionalBannerUrl String?  @map("promotional_banner_url")
+  basicSectionNearby   String?  @map("basic_section_nearby")
+  bottomSectionBanner  String?  @map("bottom_section_banner")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  @@map("promotional_banner_configs")
+}
+
+/// A delivery/service zone. Coverage is a PostGIS polygon; a point-in-polygon test
+/// (ST_Contains) resolves which zones a lat/lng belongs to. Used by address-add to
+/// return `zone_ids` and to enforce the client's "Out of coverage!" case.
+model Zone {
+  id        Int      @id @default(autoincrement())
+  name      String
+  status    Boolean  @default(true)
+  // Raw polygon stored via PostGIS; managed with raw SQL in migrations/seeds.
+  // Prisma does not model the geometry column directly, so queries use $queryRaw.
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("zones")
+}
+
+/// A storefront module (food, grocery, pharmacy, shop, parcel, taxi). Mirrors the Flutter
+/// ModuleModel wire keys. Stores/items/categories/banners are scoped by moduleId.
+model Module {
+  id             Int      @id @default(autoincrement())
+  moduleName     String   @map("module_name")
+  moduleType     String   @map("module_type")
+  thumbnail      String?
+  icon           String?
+  themeId        Int?     @map("theme_id")
+  description    String?
+  status         Boolean  @default(true)
+  allZoneService Int      @default(0) @map("all_zone_service")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("modules")
+}
+
+/// Global app configuration (admin-set). The business/payment/shipping/toggle settings
+/// live in a JSON blob so the admin can shape them freely; the splash service merges them
+/// over sensible defaults and returns the flat config object the client's ConfigModel
+/// parses. A single row (id=1) holds the active config.
+model AppConfig {
+  id        Int      @id @default(1)
+  data      Json // the config payload (business_name, currency_symbol, toggles, etc.)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("app_config")
+}
+
+/// Newsletter email subscriptions (POST /newsletter/subscribe).
+model NewsletterSubscription {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("newsletter_subscriptions")
+}
+
+/// Static HTML pages (terms, privacy, about, etc.), per-locale. Served as raw HTML
+/// strings at root paths (/about-us, /privacy-policy, ...) — NOT under /api/v1 — because
+/// the client reads them that way. `key` is the page slug; `locale` the language code.
+model HtmlPage {
+  id        Int      @id @default(autoincrement())
+  key       String // about-us | privacy-policy | terms-and-conditions | cancelation | refund | shipping-policy
+  locale    String   @default("en")
+  content   String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([key, locale])
+  @@map("html_pages")
+}
+
+/// Append-only audit of auth events (login, register, social, reset, logout).
+model AuthAuditLog {
+  id         String   @id @default(uuid())
+  customerId Int?     @map("customer_id")
+  event      String
+  phone      String?
+  ip         String?
+  userAgent  String?  @map("user_agent")
+  success    Boolean  @default(true)
+  meta       Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([customerId])
+  @@index([event])
+  @@map("auth_audit_logs")
+}
