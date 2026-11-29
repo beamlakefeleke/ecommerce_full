@@ -1,8 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentUser } from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
-import { ZoneContext, ZoneCtx } from '@common/context/zone-context';
+import { CurrentUser } from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
+import { ZoneContext, ZoneCtx } from '../../common/context/zone-context';
 import { NotificationService } from './notification.service';
 
 /**

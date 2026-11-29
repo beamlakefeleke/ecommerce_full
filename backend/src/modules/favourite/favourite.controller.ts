@@ -7,8 +7,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { CurrentUser } from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
+import { CurrentUser } from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
 import { FavouriteService } from './favourite.service';
 
 /**

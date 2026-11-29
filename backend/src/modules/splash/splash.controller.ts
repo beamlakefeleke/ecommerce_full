@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Public } from '@common/auth/auth.decorators';
+import { Public } from '../../common/auth/auth.decorators';
 import { SplashService } from './splash.service';
 import { SubscribeDto } from './dto/subscribe.dto';
 

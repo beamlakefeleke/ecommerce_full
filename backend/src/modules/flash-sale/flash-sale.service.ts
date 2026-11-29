@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { FlashSale, FlashSaleProduct, Item } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { ZoneContext } from '@common/context/zone-context';
-import { itemToWire } from '@modules/item/item.serializer';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { ZoneContext } from '../../common/context/zone-context';
+import { itemToWire } from '../item/item.serializer';
 
 const PAGE = 10;
 

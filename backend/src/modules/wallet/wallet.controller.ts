@@ -8,8 +8,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, Public } from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
+import { CurrentUser, Public } from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
 import { WalletService } from './wallet.service';
 import { AddFundDto } from './dto/add-fund.dto';
 

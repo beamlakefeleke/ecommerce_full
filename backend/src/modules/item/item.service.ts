@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CommonCondition, Item, Prisma } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { ZoneContext } from '@common/context/zone-context';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { ZoneContext } from '../../common/context/zone-context';
 import { itemToWire } from './item.serializer';
 
 /**

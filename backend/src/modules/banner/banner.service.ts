@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Banner, OtherBanner } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { RedisService } from '@core/redis/redis.service';
-import { ZoneContext } from '@common/context/zone-context';
-import { itemToWire } from '@modules/item/item.serializer';
-import { storeToWire } from '@modules/store/store.serializer';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { RedisService } from '../../core/redis/redis.service';
+import { ZoneContext } from '../../common/context/zone-context';
+import { itemToWire } from '../item/item.serializer';
+import { storeToWire } from '../store/store.serializer';
 
 const CACHE_TTL = 300; // banners change rarely; 5-minute read cache
 

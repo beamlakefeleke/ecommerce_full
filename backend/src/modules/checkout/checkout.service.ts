@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OfflinePaymentMethod, Prisma } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
+import { PrismaService } from '../../core/prisma/prisma.service';
 import { PlaceOrderDto } from './dto/place-order.dto';
 import { PrescriptionOrderDto } from './dto/prescription-order.dto';
 

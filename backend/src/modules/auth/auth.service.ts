@@ -10,7 +10,7 @@ import * as argon2 from 'argon2';
 import { customAlphabet } from 'nanoid';
 import { v4 as uuidv4 } from 'uuid';
 import { Customer, Prisma, SocialMedium } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
+import { PrismaService } from '../../core/prisma/prisma.service';
 import { OtpService } from './services/otp.service';
 import { TokenService } from './services/token.service';
 import { SignUpDto } from './dto/sign-up.dto';

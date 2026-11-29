@@ -21,8 +21,8 @@ import {
 import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { randomUUID } from 'crypto';
-import { CurrentUser, OptionalAuth } from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
+import { CurrentUser, OptionalAuth } from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
 import { OrderOwner, OrderService } from './order.service';
 import {
   CancelOrderDto,

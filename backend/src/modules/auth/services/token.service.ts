@@ -3,9 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { RedisService } from '@core/redis/redis.service';
-import { JwtPayload } from '@common/auth/jwt.strategy';
+import { PrismaService } from '../../../core/prisma/prisma.service';
+import { RedisService } from '../../../core/redis/redis.service';
+import { JwtPayload } from '../../../common/auth/jwt.strategy';
 
 export interface IssuedTokens {
   accessToken: string;

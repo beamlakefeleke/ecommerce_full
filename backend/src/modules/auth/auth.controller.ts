@@ -13,8 +13,8 @@ import {
   CurrentUser,
   OptionalAuth,
   Public,
-} from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
+} from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
 import { AuthService } from './auth.service';
 import { SignUpDto } from './dto/sign-up.dto';
 import { LoginDto } from './dto/login.dto';

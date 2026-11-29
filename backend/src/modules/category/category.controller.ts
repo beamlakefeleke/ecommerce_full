@@ -9,9 +9,9 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, Public } from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
-import { ZoneContext, ZoneCtx } from '@common/context/zone-context';
+import { CurrentUser, Public } from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
+import { ZoneContext, ZoneCtx } from '../../common/context/zone-context';
 import { CategoryService } from './category.service';
 import { UpdateInterestDto } from './dto/update-interest.dto';
 

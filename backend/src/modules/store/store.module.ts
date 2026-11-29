@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ItemModule } from '@modules/item/item.module';
+import { ItemModule } from '../item/item.module';
 import { StoreController } from './store.controller';
 import { StoreService } from './store.service';
 

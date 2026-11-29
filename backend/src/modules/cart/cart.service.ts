@@ -4,8 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CartItem, Prisma } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { itemToWire } from '@modules/item/item.serializer';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { itemToWire } from '../item/item.serializer';
 import { AddToCartDto } from './dto/add-to-cart.dto';
 import { UpdateQuantityDto } from './dto/update-quantity.dto';
 

@@ -1,7 +1,7 @@
 import { Controller, Get, Header } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { Public } from '@common/auth/auth.decorators';
-import { ZoneContext, ZoneCtx } from '@common/context/zone-context';
+import { Public } from '../../common/auth/auth.decorators';
+import { ZoneContext, ZoneCtx } from '../../common/context/zone-context';
 import { HtmlService } from './html.service';
 
 /**

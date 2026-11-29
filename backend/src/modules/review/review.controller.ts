@@ -19,8 +19,8 @@ import {
 import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { randomUUID } from 'crypto';
-import { CurrentUser, Public } from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
+import { CurrentUser, Public } from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
 import { ReviewService } from './review.service';
 import {
   SubmitDeliveryManReviewDto,

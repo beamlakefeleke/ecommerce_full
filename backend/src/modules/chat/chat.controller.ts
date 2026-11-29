@@ -20,8 +20,8 @@ import {
 import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { randomUUID } from 'crypto';
-import { CurrentUser } from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
+import { CurrentUser } from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
 import { ChatService } from './chat.service';
 import { SendMessageDto } from './dto/send-message.dto';
 

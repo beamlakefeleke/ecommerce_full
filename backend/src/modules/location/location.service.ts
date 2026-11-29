@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { ZoneService } from '@modules/address/zone.service';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { ZoneService } from '../address/zone.service';
 
 /**
  * Location business logic. Reproduces the Flutter location data source — four endpoints

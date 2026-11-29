@@ -5,7 +5,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { LoyaltyTransaction, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { PrismaService } from '@core/prisma/prisma.service';
+import { PrismaService } from '../../core/prisma/prisma.service';
 
 const PAGE = 10;
 

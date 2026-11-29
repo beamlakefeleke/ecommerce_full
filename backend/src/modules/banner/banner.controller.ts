@@ -1,7 +1,7 @@
 import { Controller, DefaultValuePipe, Get, Query } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Public } from '@common/auth/auth.decorators';
-import { ZoneContext, ZoneCtx } from '@common/context/zone-context';
+import { Public } from '../../common/auth/auth.decorators';
+import { ZoneContext, ZoneCtx } from '../../common/context/zone-context';
 import { BannerService } from './banner.service';
 
 /**

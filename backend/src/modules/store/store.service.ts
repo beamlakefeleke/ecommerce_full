@@ -1,9 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Store } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { ZoneContext } from '@common/context/zone-context';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { ZoneContext } from '../../common/context/zone-context';
 import { storeToWire } from './store.serializer';
-import { itemToWire } from '@modules/item/item.serializer';
+import { itemToWire } from '../item/item.serializer';
 
 /**
  * Store business logic. Reproduces the Flutter store data source. List endpoints return

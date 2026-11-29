@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
 import { randomInt, randomUUID } from 'crypto';
-import { RedisService } from '@core/redis/redis.service';
+import { RedisService } from '../../../core/redis/redis.service';
 
 export type OtpPurpose =
   | 'phone_verification'

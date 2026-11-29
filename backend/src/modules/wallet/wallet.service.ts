@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LoyaltyTransaction, WalletBonus } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { PrismaService } from '@core/prisma/prisma.service';
+import { PrismaService } from '../../core/prisma/prisma.service';
 import { AddFundDto } from './dto/add-fund.dto';
 
 const PAGE = 10;

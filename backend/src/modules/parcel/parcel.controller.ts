@@ -6,7 +6,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Public } from '@common/auth/auth.decorators';
+import { Public } from '../../common/auth/auth.decorators';
 import { ParcelService } from './parcel.service';
 
 /**

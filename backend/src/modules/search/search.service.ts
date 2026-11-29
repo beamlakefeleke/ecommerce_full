@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { ZoneContext } from '@common/context/zone-context';
-import { itemToWire } from '@modules/item/item.serializer';
-import { storeToWire } from '@modules/store/store.serializer';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { ZoneContext } from '../../common/context/zone-context';
+import { itemToWire } from '../item/item.serializer';
+import { storeToWire } from '../store/store.serializer';
 
 /**
  * Search business logic. Reproduces the Flutter search data source (and the category/

@@ -5,7 +5,7 @@ import {
   Conversation,
   Prisma,
 } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
+import { PrismaService } from '../../core/prisma/prisma.service';
 import { ChatGateway } from './chat.gateway';
 import { SendMessageDto } from './dto/send-message.dto';
 

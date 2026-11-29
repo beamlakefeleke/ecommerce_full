@@ -1,8 +1,8 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, OptionalAuth, Public } from '@common/auth/auth.decorators';
-import { AuthUser } from '@common/auth/jwt.strategy';
-import { ZoneContext, ZoneCtx } from '@common/context/zone-context';
+import { CurrentUser, OptionalAuth, Public } from '../../common/auth/auth.decorators';
+import { AuthUser } from '../../common/auth/jwt.strategy';
+import { ZoneContext, ZoneCtx } from '../../common/context/zone-context';
 import { CouponService } from './coupon.service';
 
 /**

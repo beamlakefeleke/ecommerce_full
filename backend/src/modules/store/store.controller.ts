@@ -7,8 +7,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Public } from '@common/auth/auth.decorators';
-import { ZoneContext, ZoneCtx } from '@common/context/zone-context';
+import { Public } from '../../common/auth/auth.decorators';
+import { ZoneContext, ZoneCtx } from '../../common/context/zone-context';
 import { StoreService } from './store.service';
 
 /**

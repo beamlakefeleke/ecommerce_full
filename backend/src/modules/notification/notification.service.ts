@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AppNotification, Prisma } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { ZoneContext } from '@common/context/zone-context';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { ZoneContext } from '../../common/context/zone-context';
 
 /**
  * Notification business logic. Reproduces the Flutter notification data source:

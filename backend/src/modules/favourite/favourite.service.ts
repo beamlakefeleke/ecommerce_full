@@ -1,8 +1,8 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
-import { itemToWire } from '@modules/item/item.serializer';
-import { storeToWire } from '@modules/store/store.serializer';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { itemToWire } from '../item/item.serializer';
+import { storeToWire } from '../store/store.serializer';
 
 /**
  * Favourite (wishlist) business logic. Reproduces the Flutter favourite data source:

@@ -8,7 +8,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { JwtPayload } from '@common/auth/jwt.strategy';
+import { JwtPayload } from '../../common/auth/jwt.strategy';
 
 /**
  * Realtime chat gateway. Customers join a private room `customer:<id>`; when a message is

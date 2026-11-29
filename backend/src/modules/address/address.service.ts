@@ -4,7 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { CustomerAddress } from '@prisma/client';
-import { PrismaService } from '@core/prisma/prisma.service';
+import { PrismaService } from '../../core/prisma/prisma.service';
 import { ZoneService } from './zone.service';
 import { UpsertAddressDto } from './dto/address.dto';
 

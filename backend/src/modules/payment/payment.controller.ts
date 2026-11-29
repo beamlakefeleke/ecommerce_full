@@ -1,6 +1,6 @@
 import { Body, Controller, Put } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { OptionalAuth } from '@common/auth/auth.decorators';
+import { OptionalAuth } from '../../common/auth/auth.decorators';
 import { PaymentService } from './payment.service';
 
 /**
