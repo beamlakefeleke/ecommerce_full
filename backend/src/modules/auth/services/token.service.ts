@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '@core/prisma/prisma.service';
@@ -34,16 +34,16 @@ export class TokenService {
     const payload: JwtPayload = { sub: customerId, type: 'customer', phone };
     const accessToken = await this.jwt.signAsync(payload, {
       secret: this.config.get<string>('jwt.accessSecret'),
-      expiresIn: this.config.get<string>('jwt.accessTtl'),
-    });
+      expiresIn: this.config.get<string>('jwt.accessTtl') ?? '3600s',
+    } as JwtSignOptions);
 
     const refreshRaw = randomUUID() + randomUUID();
     const refreshToken = await this.jwt.signAsync(
       { sub: customerId, jti: refreshRaw },
       {
         secret: this.config.get<string>('jwt.refreshSecret'),
-        expiresIn: this.config.get<string>('jwt.refreshTtl'),
-      },
+        expiresIn: this.config.get<string>('jwt.refreshTtl') ?? '30d',
+      } as JwtSignOptions,
     );
     const tokenHash = await argon2.hash(refreshToken);
     const ttlDays = 30;
@@ -66,7 +66,7 @@ export class TokenService {
   ): Promise<IssuedTokens | null> {
     let decoded: { sub: number } | null = null;
     try {
-      decoded = await this.jwt.verifyAsync(refreshToken, {
+      decoded = await this.jwt.verifyAsync<{ sub: number }>(refreshToken, {
         secret: this.config.get<string>('jwt.refreshSecret'),
       });
     } catch {

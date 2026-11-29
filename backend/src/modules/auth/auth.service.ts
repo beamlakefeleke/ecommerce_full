@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
 import { customAlphabet } from 'nanoid';
 import { v4 as uuidv4 } from 'uuid';
-import { Customer, SocialMedium } from '@prisma/client';
+import { Customer, Prisma, SocialMedium } from '@prisma/client';
 import { PrismaService } from '@core/prisma/prisma.service';
 import { OtpService } from './services/otp.service';
 import { TokenService } from './services/token.service';
@@ -69,7 +69,7 @@ export class AuthService {
         success: data.success ?? true,
         ip: data.meta?.ip,
         userAgent: data.meta?.userAgent,
-        meta: data.extra ?? undefined,
+        meta: (data.extra ?? undefined) as Prisma.InputJsonValue | undefined,
       },
     });
   }
