@@ -1,14 +1,14 @@
-# 6amMart Postman Collection
+# addismart Postman Collection
 
 Dynamic collection for the backend — **you never copy tokens or ids by hand**.
 
 ## Files
-- `6amMart.postman_collection.json` — all endpoints, grouped by feature.
-- `6amMart.postman_environment.json` — `6amMart - Local` environment (base URL, tokens, zone context).
+- `addismart.postman_collection.json` — all endpoints, grouped by feature.
+- `addismart.postman_environment.json` — `addismart - Local` environment (base URL, tokens, zone context).
 
 ## Import
 1. Postman → Import → drop both files.
-2. Top-right environment selector → choose **6amMart - Local**.
+2. Top-right environment selector → choose **addismart - Local**.
 
 ## How the "dynamic" part works
 - **Bearer auth is set once** at the collection level: `Authorization: Bearer {{access_token}}`. Every request inherits it (public endpoints override to no-auth).

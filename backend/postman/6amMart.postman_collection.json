@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "6amMart Backend API",
-    "description": "Dynamic collection for the 6amMart NestJS backend.\n\n**You never copy tokens.** Auth is set once at the collection level (`Bearer {{access_token}}`) and every request inherits it. Running **Auth > Login** (or Register / Guest / Refresh) captures the token(s) into collection variables automatically via a collection-level test script.\n\n**Custom headers** (zoneId, moduleId, latitude, longitude, X-localization) are sent on every request from collection variables, matching what the Flutter client sends.\n\n### Quick start\n1. (Optional) select the `6amMart - Local` environment.\n2. Run **Auth > Register** or **Auth > Login** — access/refresh tokens are stored for you.\n3. Call any protected endpoint; the bearer token is applied automatically.\n4. For guest flows run **Auth > Guest request** first; `guest_id` is captured and reused.",
+    "name": "addismart Backend API",
+    "description": "Dynamic collection for the addismart NestJS backend.\n\n**You never copy tokens.** Auth is set once at the collection level (`Bearer {{access_token}}`) and every request inherits it. Running **Auth > Login** (or Register / Guest / Refresh) captures the token(s) into collection variables automatically via a collection-level test script.\n\n**Custom headers** (zoneId, moduleId, latitude, longitude, X-localization) are sent on every request from collection variables, matching what the Flutter client sends.\n\n### Quick start\n1. (Optional) select the `addismart - Local` environment.\n2. Run **Auth > Register** or **Auth > Login** — access/refresh tokens are stored for you.\n3. Call any protected endpoint; the bearer token is applied automatically.\n4. For guest flows run **Auth > Guest request** first; `guest_id` is captured and reused.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {

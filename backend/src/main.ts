@@ -55,7 +55,7 @@ async function bootstrap(): Promise<void> {
   app.useWebSocketAdapter(wsAdapter);
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('6amMart API')
+    .setTitle('addismart API')
     .setDescription(
       'Multi-vendor marketplace backend. Endpoints mirror the Flutter client contract.',
     )
@@ -68,7 +68,7 @@ async function bootstrap(): Promise<void> {
   const port = config.get<number>('port') ?? 3000;
   await app.listen(port);
   // eslint-disable-next-line no-console
-  console.log(`6amMart backend listening on http://localhost:${port}/${prefix}`);
+  console.log(`addismart backend listening on http://localhost:${port}/${prefix}`);
 }
 
 void bootstrap();

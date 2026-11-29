@@ -1,7 +1,7 @@
 {
-  "name": "6ammart-backend",
+  "name": "addismart-backend",
   "version": "1.0.0",
-  "description": "6amMart multi-vendor marketplace backend (NestJS, client-driven)",
+  "description": "addismart multi-vendor marketplace backend (NestJS, client-driven)",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {

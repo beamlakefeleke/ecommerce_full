@@ -4,15 +4,15 @@ import 'package:ecommerce/features/language/data/models/language_model.dart';
 import 'package:ecommerce/util/images.dart';
 
 class AppConstants {
-  static const String appName = '6amMart';
+  static const String appName = 'addismart';
   static const double appVersion = 2.6;
 
   static const String fontFamily = 'Roboto';
   static const bool payInWevView = false;
   static const int balanceInputLen = 10;
-  static const String webHostedUrl = 'https://6ammart-web.6amtech.com';
+  static const String webHostedUrl = 'https://addismart.com';
 
-  static const String baseUrl = 'https://6ammart-admin.6amtech.com';
+  static const String baseUrl = 'https://addismart-admin.com';
   static const String categoryUri = '/api/v1/categories';
   static const String bannerUri = '/api/v1/banners';
   static const String storeItemUri = '/api/v1/items/latest';
@@ -168,26 +168,26 @@ class AppConstants {
   static const String removeItemCartUri = '/api/v1/customer/cart/remove-item';
 
   /// Shared Key
-  static const String theme = '6ammart_theme';
-  static const String token = '6ammart_token';
-  static const String countryCode = '6ammart_country_code';
-  static const String languageCode = '6ammart_language_code';
-  static const String cartList = '6ammart_cart_list';
-  static const String userPassword = '6ammart_user_password';
-  static const String userAddress = '6ammart_user_address';
-  static const String userNumber = '6ammart_user_number';
-  static const String userCountryCode = '6ammart_user_country_code';
-  static const String notification = '6ammart_notification';
-  static const String searchHistory = '6ammart_search_history';
-  static const String intro = '6ammart_intro';
-  static const String notificationCount = '6ammart_notification_count';
-  static const String dmTipIndex = '6ammart_dm_tip_index';
-  static const String earnPoint = '6ammart_earn_point';
-  static const String acceptCookies = '6ammart_accept_cookies';
-  static const String suggestedLocation = '6ammart_suggested_location';
-  static const String walletAccessToken = '6ammart_wallet_access_token';
-  static const String guestId = '6ammart_guest_id';
-  static const String guestNumber = '6ammart_guest_number';
+  static const String theme = 'addismart_theme';
+  static const String token = 'addismart_token';
+  static const String countryCode = 'addismart_country_code';
+  static const String languageCode = 'addismart_language_code';
+  static const String cartList = 'addismart_cart_list';
+  static const String userPassword = 'addismart_user_password';
+  static const String userAddress = 'addismart_user_address';
+  static const String userNumber = 'addismart_user_number';
+  static const String userCountryCode = 'addismart_user_country_code';
+  static const String notification = 'addismart_notification';
+  static const String searchHistory = 'addismart_search_history';
+  static const String intro = 'addismart_intro';
+  static const String notificationCount = 'addismart_notification_count';
+  static const String dmTipIndex = 'addismart_dm_tip_index';
+  static const String earnPoint = 'addismart_earn_point';
+  static const String acceptCookies = 'addismart_accept_cookies';
+  static const String suggestedLocation = 'addismart_suggested_location';
+  static const String walletAccessToken = 'addismart_wallet_access_token';
+  static const String guestId = 'addismart_guest_id';
+  static const String guestNumber = 'addismart_guest_number';
 
   static const String topic = 'all_zone_customer';
   static const String zoneId = 'zoneId';

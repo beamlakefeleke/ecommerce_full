@@ -1,4 +1,4 @@
-// 6amMart backend — Prisma schema.
+// addismart backend — Prisma schema.
 // PostGIS is enabled for geo/zone features (store/zone matching). Auth models below.
 
 generator client {

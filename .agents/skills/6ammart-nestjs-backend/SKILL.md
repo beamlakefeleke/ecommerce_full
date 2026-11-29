@@ -1,9 +1,9 @@
 ---
-name: 6ammart-nestjs-backend
-description: Use this skill whenever writing, editing, reviewing, or extending the 6amMart NestJS backend under backend/ — building a feature module (auth, store, item, cart, checkout, order, payment, chat, etc.), adding endpoints, DTOs, Prisma models/migrations, guards, Redis caching, BullMQ jobs, or tests. The backend is built feature by feature, driven by the Flutter client's data layer, to a professional production standard.
+name: addismart-nestjs-backend
+description: Use this skill whenever writing, editing, reviewing, or extending the addismart NestJS backend under backend/ — building a feature module (auth, store, item, cart, checkout, order, payment, chat, etc.), adding endpoints, DTOs, Prisma models/migrations, guards, Redis caching, BullMQ jobs, or tests. The backend is built feature by feature, driven by the Flutter client's data layer, to a professional production standard.
 ---
 
-# 6amMart — NestJS Backend (client-driven, feature by feature)
+# addismart — NestJS Backend (client-driven, feature by feature)
 
 ## When this skill applies
 - Any task touching `backend/**` (the NestJS server)

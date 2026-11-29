@@ -201,7 +201,7 @@ class SocialLoginWidget extends StatelessWidget {
                                             .appleLogin![0]
                                             .clientId!,
                                         redirectUri: Uri.parse(
-                                          'https://6ammart-web.6amtech.com/apple',
+                                          'https://addismart.com/apple',
                                         ),
                                       ),
                                 );

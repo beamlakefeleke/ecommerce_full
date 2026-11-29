@@ -28,7 +28,7 @@ export class SplashService {
 
   private defaults(): Record<string, unknown> {
     return {
-      business_name: '6amMart',
+      business_name: 'addismart',
       logo: null,
       address: null,
       phone: null,

@@ -289,8 +289,8 @@ class NotificationHelper {
   ) async {
     const AndroidNotificationDetails androidPlatformChannelSpecifics =
         AndroidNotificationDetails(
-          '6ammart',
-          '6ammart',
+          'addismart',
+          'addismart',
           playSound: true,
           importance: Importance.max,
           priority: Priority.max,
@@ -325,8 +325,8 @@ class NotificationHelper {
     );
     AndroidNotificationDetails androidPlatformChannelSpecifics =
         AndroidNotificationDetails(
-          '6ammart',
-          '6ammart',
+          'addismart',
+          'addismart',
           importance: Importance.max,
           styleInformation: bigTextStyleInformation,
           priority: Priority.max,
@@ -371,8 +371,8 @@ class NotificationHelper {
         );
     final AndroidNotificationDetails androidPlatformChannelSpecifics =
         AndroidNotificationDetails(
-          '6ammart',
-          '6ammart',
+          'addismart',
+          'addismart',
           largeIcon: FilePathAndroidBitmap(largeIconPath),
           priority: Priority.max,
           playSound: true,

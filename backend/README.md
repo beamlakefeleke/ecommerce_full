@@ -1,12 +1,12 @@
-# 6amMart Backend (NestJS)
+# addismart Backend (NestJS)
 
-Professional backend for the 6amMart Flutter client, built **feature by feature** and
+Professional backend for the addismart Flutter client, built **feature by feature** and
 **driven by the mobile app's data layer** — every endpoint reproduces the URL, method,
 request keys, and response shape the client already sends/expects, with production-grade
 additions (hashing, rotating refresh tokens, OTP, rate limiting, audit, PostGIS, Redis).
 
 Governance: see `BACKEND_RULES.md` (authoritative spec) and the
-`.agents/skills/6ammart-nestjs-backend` skill.
+`.agents/skills/addismart-nestjs-backend` skill.
 
 ## Stack
 - **NestJS 11** (TypeScript)

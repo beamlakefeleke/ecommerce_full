@@ -1,8 +1,8 @@
-# 6amMart Backend — Architecture & Coding Rules
+# addismart Backend — Architecture & Coding Rules
 
 ### Target stack: NestJS 11 (TypeScript) · PostgreSQL + PostGIS · Prisma · Redis · BullMQ · JWT
 
-These rules govern how every module of the 6amMart backend is structured, named, and
+These rules govern how every module of the addismart backend is structured, named, and
 implemented. The backend is built **feature by feature, driven by the Flutter client**:
 for each feature we read the client's `lib/features/<feature>/data/datasources/*` and
 models, reproduce the exact endpoints/payloads the app already calls, and fill gaps with
