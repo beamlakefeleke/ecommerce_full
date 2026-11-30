@@ -26,7 +26,8 @@ Governance: see `BACKEND_RULES.md` (authoritative spec) and the
 cp .env.example .env            # then edit secrets / DB / Redis
 npm install
 npm run prisma:generate
-npm run prisma:migrate          # creates tables; enables postgis
+npm run prisma:migrate          # creates tables; enables postgis (zones.coverage, triggers)
+npm run prisma:seed             # roles, modules, document types, vehicle classes, settings
 npm run start:dev
 ```
 Server: `http://localhost:3000/api/v1` · Swagger: `http://localhost:3000/api/v1/docs`
@@ -81,7 +82,7 @@ All under `/api/v1`, bearer-authenticated. Wire keys mirror the Flutter `Address
 | POST→DELETE | `/customer/address/delete?address_id=:id` | `_method:delete` | `{ message }` |
 
 Zone resolution uses **PostGIS** (`ST_Contains` point-in-polygon against the `zones`
-table). Add the geometry column once with `prisma/sql/zones_postgis.sql`. An empty zone
+table). The `coverage` geometry column and its GiST index are created by the migrations. An empty zone
 match returns `Out of coverage!` (HTTP 422) — the exact string the client maps to
 `service_not_available_in_this_area`.
 

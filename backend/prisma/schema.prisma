@@ -50,10 +50,12 @@ model Customer {
 
   interestCategoryIds Int[] @default([]) @map("interest_category_ids")
 
-  refreshTokens RefreshToken[]
-  addresses     CustomerAddress[]
-  cartItems     CartItem[]
-  favourites    Favourite[]
+  refreshTokens      RefreshToken[]
+  addresses          CustomerAddress[]
+  cartItems          CartItem[]
+  favourites         Favourite[]
+  walletTransactions WalletTransaction[]
+  inquiries          Inquiry[]
 
   @@index([socialMedium, socialUniqueId])
   @@map("customers")
@@ -139,9 +141,16 @@ model CartItem {
 
 /// Rotating refresh tokens (hashed). Professional addition over the client's single
 /// bearer token; enables /auth/refresh and /auth/logout without breaking the app.
+/// Actor-aware: (actorType, actorId) identifies the owner for every actor type.
+/// customerId is kept (nullable) so the existing customer token flow keeps working.
+/// lookupHash is a SHA-256 of the token for an indexed O(1) lookup; tokenHash stays the
+/// argon2 hash used for the final constant-time verification.
 model RefreshToken {
   id         String    @id @default(uuid())
-  customerId Int       @map("customer_id")
+  customerId Int?      @map("customer_id")
+  actorType  ActorType @default(customer) @map("actor_type")
+  actorId    Int?      @map("actor_id")
+  lookupHash String?   @unique @map("lookup_hash")
   tokenHash  String    @map("token_hash")
   userAgent  String?   @map("user_agent")
   ip         String?
@@ -149,9 +158,10 @@ model RefreshToken {
   revokedAt  DateTime? @map("revoked_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
-  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([customerId])
+  @@index([actorType, actorId])
   @@index([tokenHash])
   @@map("refresh_tokens")
 }
@@ -222,17 +232,43 @@ model Store {
   featuredStore        Boolean  @default(false) @map("featured_store")
   popular              Int      @default(0)
   newStore             Boolean  @default(false) @map("new_store")
+  // ---- multi-vendor additions ----
+  // Commission for this store is a CommissionRule with scope=store (admin-set).
+  /// Admin approval of the store. New vendor stores start `pending` and are hidden from
+  /// customers until an admin approves them.
+  approvalStatus       AccountStatus @default(pending) @map("approval_status")
+  rejectionReason      String?       @map("rejection_reason")
+  approvedById         Int?          @map("approved_by_id")
+  approvedAt           DateTime?     @map("approved_at")
+  verifiedBadge        Boolean       @default(false) @map("verified_badge")
+  description          String?
+  gallery              String[]      @default([])
+  returnPolicy         String?       @map("return_policy")
+  translations         Json?
+  /// PostGIS point kept in sync with latitude/longitude by a DB trigger (see migration).
+  location             Unsupported("geography(Point,4326)")?
+  deletedAt            DateTime?     @map("deleted_at")
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
-  discounts StoreDiscount[]
-  schedules StoreSchedule[]
-  items     Item[]
-  banners   StoreBanner[]
+  vendor         Vendor?          @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  discounts      StoreDiscount[]
+  schedules      StoreSchedule[]
+  items          Item[]
+  banners        StoreBanner[]
+  employees      VendorEmployee[]
+  documents      VendorDocument[]
+  adPurchases    AdPurchase[]
+  campaignStores  CampaignStore[]
+  inquiries       Inquiry[]
+  commissionRules CommissionRule[]
 
   @@index([moduleId, zoneId])
   @@index([featured])
   @@index([slug])
+  @@index([vendorId])
+  @@index([approvalStatus])
+  @@index([location], type: Gist)
   @@map("stores")
 }
 
@@ -333,15 +369,53 @@ model Item {
   basicMedicine      Boolean  @default(false) @map("basic_medicine")
   commonConditionId  Int?     @map("common_condition_id")
   status             Boolean  @default(true)
+  // ---- generic multi-category catalog ----
+  brandId            Int?     @map("brand_id")
+  /// Attribute values keyed by AttributeDefinition.code, e.g. {"size":"M","color":"red"}.
+  /// GIN-indexed (jsonb_path_ops) for `@>` attribute filters.
+  attributes         Json     @default("{}")
+  sku                String?
+  slug               String?
+  translations       Json?
+  weightKg           Decimal? @map("weight_kg") @db.Decimal(10, 3)
+  lengthCm           Decimal? @map("length_cm") @db.Decimal(10, 2)
+  widthCm            Decimal? @map("width_cm") @db.Decimal(10, 2)
+  heightCm           Decimal? @map("height_cm") @db.Decimal(10, 2)
+  /// new | used | refurbished
+  condition          String   @default("new")
+  warrantyMonths     Int?     @map("warranty_months")
+  /// Overrides the category/module return window (days). Null = inherit.
+  returnDays         Int?     @map("return_days")
+  /// Smallest vehicle class able to carry this item (furniture -> truck). Null = any.
+  requiredVehicleClassId Int? @map("required_vehicle_class_id")
+  lowStockThreshold  Int?     @map("low_stock_threshold")
+  /// Admin moderation state. Vendor-created items start `pending` in moderated modules.
+  approvalStatus     ItemApprovalStatus @default(pending) @map("approval_status")
+  rejectionReason    String?  @map("rejection_reason")
+  isDraft            Boolean  @default(false) @map("is_draft")
+  /// Soft delete (vendor "trash"). Only admin staff can permanently delete.
+  deletedAt          DateTime?  @map("deleted_at")
+  deletedByType      ActorType? @map("deleted_by_type")
+  deletedById        Int?       @map("deleted_by_id")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
-  store Store? @relation(fields: [storeId], references: [id])
+  store          Store?          @relation(fields: [storeId], references: [id])
+  brand          Brand?          @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  variants       ItemVariant[]
+  vehicleListing VehicleListing?
+  itemCampaigns  ItemCampaign[]
+  inquiries      Inquiry[]
+  adPurchases    AdPurchase[]
 
   @@index([storeId])
   @@index([categoryId])
   @@index([moduleId, zoneId])
   @@index([commonConditionId])
+  @@index([brandId])
+  @@index([approvalStatus])
+  @@index([storeId, deletedAt])
+  @@index([attributes(ops: JsonbPathOps)], type: Gin)
   @@map("items")
 }
 
@@ -500,11 +574,24 @@ model Trip {
   endLongitude    String?  @map("end_longitude")
   pickupAddress   String?  @map("pickup_address")
   destinationAddress String? @map("destination_address")
+  // ---- driver side of taxi trips ----
+  deliveryManId   Int?      @map("delivery_man_id")
+  zoneId          Int?      @map("zone_id")
+  otp             String?
+  acceptedAt      DateTime? @map("accepted_at")
+  arrivedAt       DateTime? @map("arrived_at")
+  startedAt       DateTime? @map("started_at")
+  completedAt     DateTime? @map("completed_at")
+  canceledAt      DateTime? @map("canceled_at")
+  cancellationReason String? @map("cancellation_reason")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
+  deliveryMan DeliveryMan? @relation(fields: [deliveryManId], references: [id], onDelete: SetNull)
+
   @@index([customerId])
   @@index([orderStatus])
+  @@index([deliveryManId])
   @@map("trips")
 }
 
@@ -609,6 +696,9 @@ model Coupon {
   zoneId       Int?     @map("zone_id")
   isTaxi       Boolean  @default(false) @map("is_taxi")
   status       Boolean  @default(true)
+  /// Who created the coupon and therefore who funds the discount.
+  createdByType ActorType @default(admin) @map("created_by_type")
+  createdById   Int?      @map("created_by_id")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -714,15 +804,48 @@ model Order {
   refundedAt      DateTime?   @map("refunded")
   cancellationReason String?  @map("cancellation_reason")
   refundReason    String?     @map("refund_reason")
+  // ---- multi-actor fulfilment ----
+  orderGroupId    Int?        @map("order_group_id")
+  deliveryManId   Int?        @map("delivery_man_id")
+  moduleId        Int?        @map("module_id")
+  zoneId          Int?        @map("zone_id")
+  vehicleClassId  Int?        @map("vehicle_class_id")
+  /// Detailed delivery step. Kept separate from order_status so the existing customer
+  /// app's status values are unchanged.
+  deliveryStatus  DeliveryStatus @default(not_requested) @map("delivery_status")
+  storeDiscountAmount Decimal @default(0) @map("store_discount_amount") @db.Decimal(14, 2)
+  totalWeightKg   Decimal?    @map("total_weight_kg") @db.Decimal(10, 3)
+  orderProof      String[]    @default([]) @map("order_proof")
+  /// Store-promised processing time in minutes (set when the vendor confirms).
+  processingTime  Int?        @map("processing_time")
+  scheduled       Int         @default(0)
+  failedAt        DateTime?   @map("failed")
+  deliveryRequestedAt DateTime? @map("delivery_requested_at")
+  deliveryAssignedAt  DateTime? @map("delivery_assigned_at")
+  expectedDeliveryAt  DateTime? @map("expected_delivery_at")
+  /// Set by the delay-alert job when the order is stuck in one step too long.
+  delayFlaggedAt  DateTime?   @map("delay_flagged_at")
+  /// Commission rates resolved at placement time (never recomputed later).
+  commissionSnapshot Json?    @map("commission_snapshot")
   createdAt       DateTime    @default(now()) @map("created_at")
   updatedAt       DateTime    @updatedAt @map("updated_at")
 
-  details OrderDetail[]
+  details          OrderDetail[]
+  orderGroup       OrderGroup?          @relation(fields: [orderGroupId], references: [id], onDelete: SetNull)
+  deliveryMan      DeliveryMan?         @relation(fields: [deliveryManId], references: [id], onDelete: SetNull)
+  statusHistory    OrderStatusHistory[]
+  deliveryRequests DeliveryRequest[]
+  transaction      OrderTransaction?
+  returnRequests   ReturnRequest[]
 
   @@index([customerId])
   @@index([guestId])
   @@index([storeId])
   @@index([orderStatus])
+  @@index([deliveryManId])
+  @@index([orderGroupId])
+  @@index([zoneId, deliveryStatus])
+  @@index([storeId, orderStatus])
   @@map("orders")
 }
 
@@ -740,11 +863,17 @@ model OrderDetail {
   addOnIds       Int[]    @default([]) @map("add_on_ids")
   addOnQtys      Int[]    @default([]) @map("add_on_qtys")
   addOns         Json?    @map("add_ons")
+  itemVariantId  Int?     @map("item_variant_id")
+  /// Item as it was when ordered (name, image, price, attributes, store). Keeps order
+  /// history correct after the item is edited, trashed or permanently deleted.
+  itemSnapshot   Json?    @map("item_snapshot")
   createdAt      DateTime @default(now()) @map("created_at")
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  returnRequests ReturnRequest[]
 
   @@index([orderId])
+  @@index([itemId])
   @@map("order_details")
 }
 
@@ -760,6 +889,10 @@ model Review {
   comment       String?
   rating        Int      @default(0)
   attachment    String[] @default([])
+  vendorReply   String?   @map("vendor_reply")
+  repliedAt     DateTime? @map("replied_at")
+  /// Hidden by admin moderation (abusive content); excluded from ratings and lists.
+  isHidden      Boolean   @default(false) @map("is_hidden")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
@@ -890,20 +1023,41 @@ model ChatMessage {
 /// Product category. Self-referencing: top-level categories have parentId = 0/null;
 /// subcategories ("childes") point at their parent. Mirrors the Flutter CategoryModel
 /// (id, name, parent_id, position, image, created_at, updated_at). Scoped by module.
+///
+/// Admin-managed and unlimited: any number of categories, any depth
+/// (Category -> Sub-category -> Sub-sub-category ...). Vendors only select from it.
+///   depth = 0 for top level; path = "/<root id>/<child id>/.../<own id>/" (materialised
+///   path, SP-GiST indexed) so a whole subtree is one `path LIKE '/3/%'` query.
+/// parentId stays 0 for top level (client contract), so no self-FK is declared.
 model Category {
-  id        Int      @id @default(autoincrement())
-  name      String
-  parentId  Int      @default(0) @map("parent_id")
-  moduleId  Int?     @map("module_id")
-  position  Int      @default(0)
-  image     String?
-  status    Boolean  @default(true)
-  priority  Int      @default(0)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id           Int       @id @default(autoincrement())
+  name         String
+  parentId     Int       @default(0) @map("parent_id")
+  moduleId     Int?      @map("module_id")
+  position     Int       @default(0)
+  image        String?
+  status       Boolean   @default(true)
+  priority     Int       @default(0)
+  slug         String?
+  depth        Int       @default(0)
+  path         String    @default("")
+  icon         String?
+  featured     Boolean   @default(false)
+  translations Json?
+  /// Return window for items in this category (days). Null = inherit from parent/module.
+  returnDays   Int?      @map("return_days")
+  deletedAt    DateTime? @map("deleted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
+  attributes      CategoryAttribute[]
+  commissionRules CommissionRule[]
+
+  @@unique([moduleId, slug])
   @@index([parentId])
   @@index([moduleId])
+  @@index([moduleId, parentId, position])
+  @@index([path], type: SpGist)
   @@map("categories")
 }
 
@@ -932,12 +1086,23 @@ model Banner {
   isTaxi    Boolean    @default(false) @map("is_taxi")
   status    Boolean    @default(true)
   position  Int        @default(0)
+  // ---- paid (vendor-sponsored) banners ----
+  /// Set when this banner was created from an approved vendor AdPurchase.
+  adPurchaseId Int?      @unique @map("ad_purchase_id")
+  isSponsored  Boolean   @default(false) @map("is_sponsored")
+  placementCode String?  @map("placement_code")
+  /// Active window. Null = always active (admin banners).
+  startsAt     DateTime? @map("starts_at")
+  endsAt       DateTime? @map("ends_at")
   createdAt DateTime   @default(now()) @map("created_at")
   updatedAt DateTime   @updatedAt @map("updated_at")
+
+  adPurchase AdPurchase? @relation(fields: [adPurchaseId], references: [id], onDelete: SetNull)
 
   @@index([moduleId, zoneId])
   @@index([featured])
   @@index([isTaxi])
+  @@index([startsAt, endsAt])
   @@map("banners")
 }
 
@@ -977,11 +1142,17 @@ model Zone {
   id        Int      @id @default(autoincrement())
   name      String
   status    Boolean  @default(true)
-  // Raw polygon stored via PostGIS; managed with raw SQL in migrations/seeds.
-  // Prisma does not model the geometry column directly, so queries use $queryRaw.
+  minimumShippingCharge Decimal @default(0) @map("minimum_shipping_charge") @db.Decimal(14, 2)
+  perKmShippingCharge   Decimal @default(0) @map("per_km_shipping_charge") @db.Decimal(14, 2)
+  maximumShippingCharge Decimal? @map("maximum_shipping_charge") @db.Decimal(14, 2)
+  maxCodOrderAmount     Decimal? @map("max_cod_order_amount") @db.Decimal(14, 2)
+  /// PostGIS coverage polygon (SRID 4326). Prisma cannot read/write geometry, so it is
+  /// declared Unsupported and written/queried with $executeRaw/$queryRaw only.
+  coverage  Unsupported("geometry(Polygon,4326)")?
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
+  @@index([coverage], type: Gist)
   @@map("zones")
 }
 
@@ -997,8 +1168,24 @@ model Module {
   description    String?
   status         Boolean  @default(true)
   allZoneService Int      @default(0) @map("all_zone_service")
+  // ---- capability flags (drive behaviour per business type, no code per category) ----
+  slug                 String?  @unique
+  position             Int      @default(0)
+  translations         Json?
+  /// false for inquiry-only modules (e.g. cars): no cart, customers send inquiries.
+  supportsCart         Boolean  @default(true) @map("supports_cart")
+  inquiryOnly          Boolean  @default(false) @map("inquiry_only")
+  supportsVariants     Boolean  @default(true) @map("supports_variants")
+  supportsReturns      Boolean  @default(false) @map("supports_returns")
+  returnDays           Int      @default(0) @map("return_days")
+  requiresVehicleClass Boolean  @default(false) @map("requires_vehicle_class")
+  /// New/edited vendor items wait for admin approval before going live.
+  itemApprovalRequired Boolean  @default(false) @map("item_approval_required")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
+
+  documentTypes   DocumentType[]
+  commissionRules CommissionRule[]
 
   @@map("modules")
 }
@@ -1054,4 +1241,1513 @@ model AuthAuditLog {
   @@index([customerId])
   @@index([event])
   @@map("auth_audit_logs")
+}
+
+// =====================================================================================
+// Multi-actor marketplace: vendors, vendor staff, delivery men, admin staff, dynamic
+// catalog, dispatch, commission, wallets, ads, approvals, support.
+// Polymorphic owner columns (actor_type + actor_id) intentionally have no FK; every
+// other link to a new table is a real foreign key.
+// =====================================================================================
+
+enum ActorType {
+  customer
+  vendor
+  vendor_employee
+  delivery_man
+  admin
+  system
+}
+
+/// Lifecycle of a vendor, store or delivery-man account. Nobody is auto-approved.
+enum AccountStatus {
+  pending
+  approved
+  rejected
+  suspended
+}
+
+enum ItemApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum DocumentOwnerType {
+  vendor
+  delivery_man
+}
+
+enum DocumentStatus {
+  pending
+  approved
+  rejected
+  expired
+}
+
+enum ApprovalSubjectType {
+  vendor
+  store_change
+  delivery_man
+  item
+  ad_purchase
+  document
+}
+
+enum ApprovalRequestStatus {
+  pending
+  approved
+  rejected
+  more_info_requested
+  canceled
+}
+
+enum ApprovalActionType {
+  submitted
+  resubmitted
+  approved
+  rejected
+  more_info_requested
+  canceled
+}
+
+enum DriverEarningType {
+  freelance
+  salary
+}
+
+/// Detailed delivery step shown on the order timeline (customer / vendor / admin).
+enum DeliveryStatus {
+  not_requested
+  searching
+  assigned
+  driver_at_store
+  picked_up
+  on_the_way
+  arrived
+  delivered
+  no_driver
+  canceled
+}
+
+enum DeliveryRequestStatus {
+  searching
+  assigned
+  no_driver
+  canceled
+}
+
+enum DeliveryOfferStatus {
+  offered
+  accepted
+  declined
+  expired
+  canceled
+}
+
+enum AttributeType {
+  text
+  number
+  select
+  multiselect
+  boolean
+  color
+}
+
+enum CommissionScope {
+  global
+  module
+  category
+  store
+}
+
+enum PartnerWalletTxType {
+  order_earning
+  delivery_earning
+  tip
+  withdraw
+  withdraw_reversal
+  ad_payment
+  ad_refund
+  cash_collected
+  commission_due
+  refund_deduction
+  admin_adjustment
+}
+
+enum WithdrawStatus {
+  pending
+  approved
+  rejected
+  paid
+  canceled
+}
+
+enum AdKind {
+  banner
+  product_boost
+}
+
+enum AdStatus {
+  pending_payment
+  pending_review
+  approved
+  rejected
+  running
+  completed
+  canceled
+}
+
+enum AdPaymentMethod {
+  wallet
+  offline
+  online
+}
+
+enum PaymentStatus {
+  unpaid
+  pending
+  paid
+  failed
+  refunded
+  partially_refunded
+}
+
+enum PaymentPurpose {
+  order
+  order_group
+  wallet_top_up
+  ad_purchase
+}
+
+enum ReturnStatus {
+  requested
+  approved
+  rejected
+  picked_up
+  received
+  refunded
+  canceled
+}
+
+enum InquiryStatus {
+  open
+  replied
+  scheduled
+  closed
+}
+
+enum ReportStatus {
+  open
+  reviewing
+  dismissed
+  action_taken
+}
+
+enum TicketType {
+  general
+  order_issue
+  dispute
+  payment
+  account
+  delivery
+}
+
+enum TicketStatus {
+  open
+  in_progress
+  waiting_reply
+  resolved
+  closed
+}
+
+enum TicketPriority {
+  low
+  normal
+  high
+  urgent
+}
+
+enum NotificationChannel {
+  push
+  sms
+  email
+  in_app
+}
+
+enum MessageStatus {
+  queued
+  sent
+  failed
+}
+
+enum AppKind {
+  customer
+  vendor
+  driver
+}
+
+enum AppPlatform {
+  android
+  ios
+  web
+}
+
+// ------------------------------------------------------------------ vendors ---------
+
+/// A vendor (shop owner). Registers with documents, stays `pending` until an admin
+/// approves. One vendor owns one or more stores (one per module).
+model Vendor {
+  id              Int           @id @default(autoincrement())
+  fName           String        @map("f_name")
+  lName           String?       @map("l_name")
+  phone           String        @unique
+  email           String        @unique
+  password        String // argon2 hash
+  image           String?
+  status          AccountStatus @default(pending)
+  rejectionReason String?       @map("rejection_reason")
+  approvedById    Int?          @map("approved_by_id")
+  approvedAt      DateTime?     @map("approved_at")
+  isPhoneVerified Boolean       @default(false) @map("is_phone_verified")
+  isEmailVerified Boolean       @default(false) @map("is_email_verified")
+  cmFirebaseToken String?       @map("cm_firebase_token")
+  language        String        @default("en")
+  lastLoginAt     DateTime?     @map("last_login_at")
+  deletedAt       DateTime?     @map("deleted_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  stores             Store[]
+  employees          VendorEmployee[]
+  roles              VendorRole[]
+  documents          VendorDocument[]
+  wallet             VendorWallet?
+  walletTransactions PartnerWalletTransaction[]
+  payoutAccounts     PayoutAccount[]
+  withdrawRequests   WithdrawRequest[]
+  adPurchases        AdPurchase[]
+
+  @@index([status])
+  @@map("vendors")
+}
+
+/// Vendor-defined staff role (cashier, stock manager ...). permissions are codes from
+/// the vendor permission catalogue (src/common/auth/permissions.ts).
+model VendorRole {
+  id          Int      @id @default(autoincrement())
+  vendorId    Int      @map("vendor_id")
+  name        String
+  permissions String[] @default([])
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  vendor    Vendor           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  employees VendorEmployee[]
+
+  @@unique([vendorId, name])
+  @@map("vendor_roles")
+}
+
+model VendorEmployee {
+  id              Int       @id @default(autoincrement())
+  vendorId        Int       @map("vendor_id")
+  storeId         Int?      @map("store_id")
+  vendorRoleId    Int?      @map("vendor_role_id")
+  fName           String    @map("f_name")
+  lName           String?   @map("l_name")
+  phone           String    @unique
+  email           String?   @unique
+  password        String
+  image           String?
+  status          Boolean   @default(true)
+  cmFirebaseToken String?   @map("cm_firebase_token")
+  lastLoginAt     DateTime? @map("last_login_at")
+  deletedAt       DateTime? @map("deleted_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  vendor Vendor      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  store  Store?      @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  role   VendorRole? @relation(fields: [vendorRoleId], references: [id], onDelete: SetNull)
+
+  @@index([vendorId])
+  @@map("vendor_employees")
+}
+
+/// Admin-defined required document (business licence, TIN, owner ID, driving licence ...).
+/// moduleId null = required for every module (e.g. pharmacy licence only for pharmacy).
+model DocumentType {
+  id               Int               @id @default(autoincrement())
+  code             String            @unique
+  name             String
+  ownerType        DocumentOwnerType @map("owner_type")
+  moduleId         Int?              @map("module_id")
+  description      String?
+  isRequired       Boolean           @default(true) @map("is_required")
+  hasExpiry        Boolean           @default(false) @map("has_expiry")
+  hasNumber        Boolean           @default(false) @map("has_number")
+  allowedMimeTypes String[]          @default([]) @map("allowed_mime_types")
+  maxSizeKb        Int               @default(5120) @map("max_size_kb")
+  maxFiles         Int               @default(2) @map("max_files")
+  position         Int               @default(0)
+  status           Boolean           @default(true)
+  translations     Json?
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  module               Module?               @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  vendorDocuments      VendorDocument[]
+  deliveryManDocuments DeliveryManDocument[]
+
+  @@index([ownerType, moduleId])
+  @@map("document_types")
+}
+
+/// An uploaded vendor/store document. `files` are PRIVATE storage keys (never public URLs).
+model VendorDocument {
+  id              Int            @id @default(autoincrement())
+  vendorId        Int            @map("vendor_id")
+  storeId         Int?           @map("store_id")
+  documentTypeId  Int            @map("document_type_id")
+  files           String[]       @default([])
+  documentNumber  String?        @map("document_number")
+  expiresAt       DateTime?      @map("expires_at") @db.Date
+  status          DocumentStatus @default(pending)
+  rejectionReason String?        @map("rejection_reason")
+  reviewedById    Int?           @map("reviewed_by_id")
+  reviewedAt      DateTime?      @map("reviewed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  vendor       Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  store        Store?       @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  documentType DocumentType @relation(fields: [documentTypeId], references: [id], onDelete: Restrict)
+
+  @@index([vendorId])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("vendor_documents")
+}
+
+// ------------------------------------------------------------- delivery men ---------
+
+/// A delivery man (driver). Registers with documents, stays `pending` until an admin
+/// approves; only approved + online + available drivers receive delivery offers.
+/// Wire: `active` = isOnline, `available` = isAvailable (client DeliveryMan model).
+model DeliveryMan {
+  id                 Int               @id @default(autoincrement())
+  fName              String            @map("f_name")
+  lName              String?           @map("l_name")
+  phone              String            @unique
+  email              String?           @unique
+  password           String
+  image              String?
+  identityType       String?           @map("identity_type")
+  identityNumber     String?           @map("identity_number")
+  identityImages     String[]          @default([]) @map("identity_images")
+  earning            DriverEarningType @default(freelance)
+  zoneId             Int?              @map("zone_id")
+  dmVehicleId        Int?              @map("dm_vehicle_id")
+  vehiclePlateNumber String?           @map("vehicle_plate_number")
+  vehicleModel       String?           @map("vehicle_model")
+  vehicleColor       String?           @map("vehicle_color")
+  status             AccountStatus     @default(pending)
+  rejectionReason    String?           @map("rejection_reason")
+  approvedById       Int?              @map("approved_by_id")
+  approvedAt         DateTime?         @map("approved_at")
+  isOnline           Boolean           @default(false) @map("is_online")
+  isAvailable        Boolean           @default(true) @map("is_available")
+  activeOrderCount   Int               @default(0) @map("active_order_count")
+  latitude           Float?
+  longitude          Float?
+  lastLocationAt     DateTime?         @map("last_location_at")
+  /// PostGIS point kept in sync with latitude/longitude by a DB trigger (see migration).
+  location           Unsupported("geography(Point,4326)")?
+  avgRating          Float             @default(0) @map("avg_rating")
+  ratingCount        Int               @default(0) @map("rating_count")
+  cmFirebaseToken    String?           @map("cm_firebase_token")
+  language           String            @default("en")
+  isPhoneVerified    Boolean           @default(false) @map("is_phone_verified")
+  lastLoginAt        DateTime?         @map("last_login_at")
+  deletedAt          DateTime?         @map("deleted_at")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  dmVehicle          DmVehicle?                 @relation(fields: [dmVehicleId], references: [id], onDelete: SetNull)
+  orders             Order[]
+  trips              Trip[]
+  documents          DeliveryManDocument[]
+  locations          DeliveryManLocation[]
+  offers             DeliveryOffer[]
+  assignedRequests   DeliveryRequest[]
+  wallet             DeliveryManWallet?
+  walletTransactions PartnerWalletTransaction[]
+  payoutAccounts     PayoutAccount[]
+  withdrawRequests   WithdrawRequest[]
+  cashCollections    CashCollection[]
+
+  @@index([status])
+  @@index([zoneId, isOnline, isAvailable])
+  @@index([location], type: Gist)
+  @@map("delivery_men")
+}
+
+model DeliveryManDocument {
+  id              Int            @id @default(autoincrement())
+  deliveryManId   Int            @map("delivery_man_id")
+  documentTypeId  Int            @map("document_type_id")
+  files           String[]       @default([])
+  documentNumber  String?        @map("document_number")
+  expiresAt       DateTime?      @map("expires_at") @db.Date
+  status          DocumentStatus @default(pending)
+  rejectionReason String?        @map("rejection_reason")
+  reviewedById    Int?           @map("reviewed_by_id")
+  reviewedAt      DateTime?      @map("reviewed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  deliveryMan  DeliveryMan  @relation(fields: [deliveryManId], references: [id], onDelete: Cascade)
+  documentType DocumentType @relation(fields: [documentTypeId], references: [id], onDelete: Restrict)
+
+  @@index([deliveryManId])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("delivery_man_documents")
+}
+
+/// Capacity tier used to match an order to a driver (bike < car < van < truck).
+/// A driver can carry an order when their class rank >= the order's required rank.
+model VehicleClass {
+  id           Int      @id @default(autoincrement())
+  code         String   @unique
+  name         String
+  rank         Int      @default(0)
+  maxWeightKg  Decimal? @map("max_weight_kg") @db.Decimal(10, 3)
+  maxLengthCm  Decimal? @map("max_length_cm") @db.Decimal(10, 2)
+  baseFare     Decimal  @default(0) @map("base_fare") @db.Decimal(14, 2)
+  perKmFare    Decimal  @default(0) @map("per_km_fare") @db.Decimal(14, 2)
+  minimumFare  Decimal  @default(0) @map("minimum_fare") @db.Decimal(14, 2)
+  icon         String?
+  status       Boolean  @default(true)
+  translations Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  dmVehicles DmVehicle[]
+
+  @@index([rank])
+  @@map("vehicle_classes")
+}
+
+/// Driver vehicle type served by GET /get-vehicles (client reads { id, type }).
+model DmVehicle {
+  id                   Int      @id @default(autoincrement())
+  type                 String
+  vehicleClassId       Int?     @map("vehicle_class_id")
+  startingCoverageArea Decimal  @default(0) @map("starting_coverage_area") @db.Decimal(10, 2)
+  maximumCoverageArea  Decimal  @default(0) @map("maximum_coverage_area") @db.Decimal(10, 2)
+  extraCharges         Decimal  @default(0) @map("extra_charges") @db.Decimal(14, 2)
+  status               Boolean  @default(true)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  vehicleClass VehicleClass?  @relation(fields: [vehicleClassId], references: [id], onDelete: SetNull)
+  deliveryMen  DeliveryMan[]
+
+  @@map("dm_vehicles")
+}
+
+/// Driver location history (high volume, BigInt id). Latest position also lives on
+/// DeliveryMan for fast nearest-driver search.
+model DeliveryManLocation {
+  id            BigInt   @id @default(autoincrement())
+  deliveryManId Int      @map("delivery_man_id")
+  orderId       Int?     @map("order_id")
+  tripId        Int?     @map("trip_id")
+  latitude      Float
+  longitude     Float
+  heading       Float?
+  speed         Float?
+  accuracy      Float?
+  recordedAt    DateTime @default(now()) @map("recorded_at")
+
+  deliveryMan DeliveryMan @relation(fields: [deliveryManId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryManId, recordedAt])
+  @@index([orderId, recordedAt])
+  @@map("delivery_man_locations")
+}
+
+// --------------------------------------------------------------- admin staff --------
+
+model AdminRole {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  description String?
+  permissions String[] @default([])
+  /// System roles are created by the seed and cannot be deleted from the admin web.
+  isSystem    Boolean  @default(false) @map("is_system")
+  status      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  admins Admin[]
+
+  @@map("admin_roles")
+}
+
+model Admin {
+  id               Int       @id @default(autoincrement())
+  fName            String    @map("f_name")
+  lName            String?   @map("l_name")
+  email            String    @unique
+  phone            String?   @unique
+  password         String
+  image            String?
+  adminRoleId      Int?      @map("admin_role_id")
+  isSuperAdmin     Boolean   @default(false) @map("is_super_admin")
+  /// Optional zone scope: staff only see data of this zone. Null = all zones.
+  zoneId           Int?      @map("zone_id")
+  status           Boolean   @default(true)
+  twoFactorEnabled Boolean   @default(false) @map("two_factor_enabled")
+  /// TOTP secret, encrypted by the application before it is stored.
+  twoFactorSecret  String?   @map("two_factor_secret")
+  lastLoginAt      DateTime? @map("last_login_at")
+  lastLoginIp      String?   @map("last_login_ip")
+  deletedAt        DateTime? @map("deleted_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  role      AdminRole?      @relation(fields: [adminRoleId], references: [id], onDelete: SetNull)
+  auditLogs AdminAuditLog[]
+
+  @@index([adminRoleId])
+  @@map("admins")
+}
+
+/// Append-only record of every admin action (approve, reject, permanent delete, ...).
+model AdminAuditLog {
+  id          String   @id @default(uuid())
+  adminId     Int?     @map("admin_id")
+  action      String
+  subjectType String?  @map("subject_type")
+  subjectId   String?  @map("subject_id")
+  before      Json?
+  after       Json?
+  ip          String?
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  admin Admin? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([adminId, createdAt])
+  @@index([subjectType, subjectId])
+  @@index([action])
+  @@map("admin_audit_logs")
+}
+
+// ---------------------------------------------------------- dynamic catalog --------
+
+model Brand {
+  id           Int       @id @default(autoincrement())
+  name         String
+  slug         String?
+  logo         String?
+  moduleId     Int?      @map("module_id")
+  position     Int       @default(0)
+  status       Boolean   @default(true)
+  translations Json?
+  deletedAt    DateTime? @map("deleted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  items Item[]
+
+  @@unique([moduleId, slug])
+  @@index([moduleId])
+  @@map("brands")
+}
+
+/// Admin-defined product attribute (size, colour, storage, material, year ...).
+/// options (select/multiselect/color): [{ "value": "m", "label": { "en": "M", "am": "..." } }]
+model AttributeDefinition {
+  id            Int           @id @default(autoincrement())
+  code          String
+  name          String
+  type          AttributeType
+  moduleId      Int?          @map("module_id")
+  unit          String?
+  options       Json?
+  isFilterable  Boolean       @default(true) @map("is_filterable")
+  /// Values of variant-axis attributes generate SKUs (e.g. size x colour).
+  isVariantAxis Boolean       @default(false) @map("is_variant_axis")
+  position      Int           @default(0)
+  status        Boolean       @default(true)
+  translations  Json?
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  categories CategoryAttribute[]
+
+  @@unique([moduleId, code])
+  @@map("attribute_definitions")
+}
+
+/// Which attributes a category uses. Children inherit their ancestors' attributes.
+model CategoryAttribute {
+  categoryId  Int      @map("category_id")
+  attributeId Int      @map("attribute_id")
+  isRequired  Boolean  @default(false) @map("is_required")
+  position    Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  category  Category            @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  attribute AttributeDefinition @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+
+  @@id([categoryId, attributeId])
+  @@index([attributeId])
+  @@map("category_attributes")
+}
+
+/// A sellable SKU of an item (e.g. Shirt / M / Red) with its own price, stock and images.
+model ItemVariant {
+  id         Int       @id @default(autoincrement())
+  itemId     Int       @map("item_id")
+  sku        String?
+  attributes Json      @default("{}")
+  price      Decimal   @db.Decimal(14, 2)
+  stock      Int       @default(0)
+  images     String[]  @default([])
+  position   Int       @default(0)
+  status     Boolean   @default(true)
+  deletedAt  DateTime? @map("deleted_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, sku])
+  @@index([itemId])
+  @@map("item_variants")
+}
+
+/// Car / vehicle details for items in inquiry-only vehicle modules. `vin` is private.
+model VehicleListing {
+  id                 Int      @id @default(autoincrement())
+  itemId             Int      @unique @map("item_id")
+  make               String
+  model              String
+  year               Int?
+  mileageKm          Int?     @map("mileage_km")
+  fuelType           String?  @map("fuel_type")
+  transmission       String?
+  bodyType           String?  @map("body_type")
+  color              String?
+  engineCapacity     String?  @map("engine_capacity")
+  seats              Int?
+  condition          String   @default("used")
+  vin                String?
+  isNegotiable       Boolean  @default(true) @map("is_negotiable")
+  testDriveAvailable Boolean  @default(true) @map("test_drive_available")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([make, model])
+  @@index([year])
+  @@map("vehicle_listings")
+}
+
+/// Customer inquiry / test-drive request for inquiry-only listings (cars, high value).
+model Inquiry {
+  id             Int           @id @default(autoincrement())
+  customerId     Int           @map("customer_id")
+  storeId        Int           @map("store_id")
+  itemId         Int?          @map("item_id")
+  message        String
+  contactPhone   String?       @map("contact_phone")
+  preferredDate  DateTime?     @map("preferred_date")
+  status         InquiryStatus @default(open)
+  vendorReply    String?       @map("vendor_reply")
+  repliedAt      DateTime?     @map("replied_at")
+  scheduledAt    DateTime?     @map("scheduled_at")
+  conversationId Int?          @map("conversation_id")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  store    Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  item     Item?    @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, status])
+  @@index([customerId])
+  @@map("inquiries")
+}
+
+// ------------------------------------------------------- orders & dispatch ----------
+
+/// One checkout. A multi-store cart is split into one Order per store under one group.
+model OrderGroup {
+  id            Int      @id @default(autoincrement())
+  customerId    Int?     @map("customer_id")
+  guestId       String?  @map("guest_id")
+  totalAmount   Decimal  @default(0) @map("total_amount") @db.Decimal(14, 2)
+  paymentMethod String?  @map("payment_method")
+  paymentStatus String   @default("unpaid") @map("payment_status")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  orders Order[]
+
+  @@index([customerId])
+  @@index([guestId])
+  @@map("order_groups")
+}
+
+/// The shared order timeline seen by customer, vendor and admin.
+model OrderStatusHistory {
+  id             Int             @id @default(autoincrement())
+  orderId        Int             @map("order_id")
+  orderStatus    String?         @map("order_status")
+  deliveryStatus DeliveryStatus? @map("delivery_status")
+  actorType      ActorType       @default(system) @map("actor_type")
+  actorId        Int?            @map("actor_id")
+  note           String?
+  etaMinutes     Int?            @map("eta_minutes")
+  latitude       Float?
+  longitude      Float?
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@map("order_status_histories")
+}
+
+/// A customer's request for a driver. Search runs in rounds with a widening radius;
+/// if nobody accepts after maxRounds the status becomes `no_driver`.
+model DeliveryRequest {
+  id                    Int                   @id @default(autoincrement())
+  orderId               Int                   @map("order_id")
+  status                DeliveryRequestStatus @default(searching)
+  vehicleClassId        Int?                  @map("vehicle_class_id")
+  round                 Int                   @default(1)
+  maxRounds             Int                   @default(3) @map("max_rounds")
+  radiusKm              Decimal               @default(3) @map("radius_km") @db.Decimal(6, 2)
+  roundTimeoutSeconds   Int                   @default(60) @map("round_timeout_seconds")
+  assignedDeliveryManId Int?                  @map("assigned_delivery_man_id")
+  requestedByType       ActorType             @default(customer) @map("requested_by_type")
+  requestedById         Int?                  @map("requested_by_id")
+  startedAt             DateTime              @default(now()) @map("started_at")
+  roundExpiresAt        DateTime?             @map("round_expires_at")
+  completedAt           DateTime?             @map("completed_at")
+  failureReason         String?               @map("failure_reason")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+
+  order               Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  assignedDeliveryMan DeliveryMan?    @relation(fields: [assignedDeliveryManId], references: [id], onDelete: SetNull)
+  offers              DeliveryOffer[]
+
+  @@index([orderId])
+  @@index([status, roundExpiresAt])
+  @@map("delivery_requests")
+}
+
+model DeliveryOffer {
+  id                Int                 @id @default(autoincrement())
+  deliveryRequestId Int                 @map("delivery_request_id")
+  orderId           Int                 @map("order_id")
+  deliveryManId     Int                 @map("delivery_man_id")
+  round             Int                 @default(1)
+  distanceKm        Decimal?            @map("distance_km") @db.Decimal(8, 3)
+  status            DeliveryOfferStatus @default(offered)
+  offeredAt         DateTime            @default(now()) @map("offered_at")
+  expiresAt         DateTime?           @map("expires_at")
+  respondedAt       DateTime?           @map("responded_at")
+  declineReason     String?             @map("decline_reason")
+
+  deliveryRequest DeliveryRequest @relation(fields: [deliveryRequestId], references: [id], onDelete: Cascade)
+  deliveryMan     DeliveryMan     @relation(fields: [deliveryManId], references: [id], onDelete: Cascade)
+
+  @@unique([deliveryRequestId, deliveryManId])
+  @@index([deliveryManId, status])
+  @@index([orderId])
+  @@map("delivery_offers")
+}
+
+/// Customer return of a delivered item (category/module return policy).
+model ReturnRequest {
+  id              Int          @id @default(autoincrement())
+  orderId         Int          @map("order_id")
+  orderDetailId   Int?         @map("order_detail_id")
+  customerId      Int?         @map("customer_id")
+  quantity        Int          @default(1)
+  reason          String
+  note            String?
+  images          String[]     @default([])
+  status          ReturnStatus @default(requested)
+  refundAmount    Decimal      @default(0) @map("refund_amount") @db.Decimal(14, 2)
+  refundMethod    String?      @map("refund_method")
+  rejectionReason String?      @map("rejection_reason")
+  resolvedByType  ActorType?   @map("resolved_by_type")
+  resolvedById    Int?         @map("resolved_by_id")
+  resolvedAt      DateTime?    @map("resolved_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderDetail OrderDetail? @relation(fields: [orderDetailId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([status])
+  @@map("return_requests")
+}
+
+// ------------------------------------------------------- commission & money --------
+
+/// Admin-set commission. Resolution: store -> category -> module -> global.
+/// Percentages are Decimal(5,2) (e.g. 12.50 = 12.5 %).
+model CommissionRule {
+  id                        Int             @id @default(autoincrement())
+  scope                     CommissionScope
+  moduleId                  Int?            @map("module_id")
+  categoryId                Int?            @map("category_id")
+  storeId                   Int?            @map("store_id")
+  orderCommissionPercent    Decimal         @default(0) @map("order_commission_percent") @db.Decimal(5, 2)
+  deliveryCommissionPercent Decimal         @default(0) @map("delivery_commission_percent") @db.Decimal(5, 2)
+  taxiCommissionPercent     Decimal?        @map("taxi_commission_percent") @db.Decimal(5, 2)
+  status                    Boolean         @default(true)
+  note                      String?
+  createdById               Int?            @map("created_by_id")
+  updatedById               Int?            @map("updated_by_id")
+  createdAt                 DateTime        @default(now()) @map("created_at")
+  updatedAt                 DateTime        @updatedAt @map("updated_at")
+
+  module   Module?   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  store    Store?    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([scope, status])
+  @@index([moduleId])
+  @@index([categoryId])
+  @@index([storeId])
+  @@map("commission_rules")
+}
+
+/// Money split of a delivered order, written once with the commission snapshot.
+model OrderTransaction {
+  id                        Int        @id @default(autoincrement())
+  orderId                   Int        @unique @map("order_id")
+  storeId                   Int?       @map("store_id")
+  vendorId                  Int?       @map("vendor_id")
+  deliveryManId             Int?       @map("delivery_man_id")
+  moduleId                  Int?       @map("module_id")
+  zoneId                    Int?       @map("zone_id")
+  orderAmount               Decimal    @default(0) @map("order_amount") @db.Decimal(14, 2)
+  itemSubtotal              Decimal    @default(0) @map("item_subtotal") @db.Decimal(14, 2)
+  discountAmount            Decimal    @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  couponDiscount            Decimal    @default(0) @map("coupon_discount") @db.Decimal(14, 2)
+  couponFundedBy            ActorType? @map("coupon_funded_by")
+  taxAmount                 Decimal    @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  deliveryCharge            Decimal    @default(0) @map("delivery_charge") @db.Decimal(14, 2)
+  dmTips                    Decimal    @default(0) @map("dm_tips") @db.Decimal(14, 2)
+  adminCommissionPercent    Decimal    @default(0) @map("admin_commission_percent") @db.Decimal(5, 2)
+  adminCommission           Decimal    @default(0) @map("admin_commission") @db.Decimal(14, 2)
+  deliveryCommissionPercent Decimal    @default(0) @map("delivery_commission_percent") @db.Decimal(5, 2)
+  deliveryCommission        Decimal    @default(0) @map("delivery_commission") @db.Decimal(14, 2)
+  storeAmount               Decimal    @default(0) @map("store_amount") @db.Decimal(14, 2)
+  deliveryManAmount         Decimal    @default(0) @map("delivery_man_amount") @db.Decimal(14, 2)
+  paymentMethod             String?    @map("payment_method")
+  cashCollectedBy           ActorType? @map("cash_collected_by")
+  status                    String     @default("completed") // completed | refunded
+  createdAt                 DateTime   @default(now()) @map("created_at")
+  updatedAt                 DateTime   @updatedAt @map("updated_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, createdAt])
+  @@index([vendorId, createdAt])
+  @@index([deliveryManId, createdAt])
+  @@index([createdAt])
+  @@map("order_transactions")
+}
+
+/// Customer wallet ledger (separate from loyalty points). Wire keys match the client's
+/// TransactionModel (transaction_id, credit, debit, admin_bonus, balance, transaction_type).
+model WalletTransaction {
+  id              Int      @id @default(autoincrement())
+  customerId      Int      @map("customer_id")
+  transactionId   String   @unique @map("transaction_id")
+  credit          Decimal  @default(0) @db.Decimal(14, 2)
+  debit           Decimal  @default(0) @db.Decimal(14, 2)
+  adminBonus      Decimal  @default(0) @map("admin_bonus") @db.Decimal(14, 2)
+  balance         Decimal  @default(0) @db.Decimal(14, 2)
+  /// add_fund | order_place | order_refund | loyalty_point | referrer | admin_adjustment | add_fund_bonus
+  transactionType String   @map("transaction_type")
+  reference       String?
+  orderId         Int?     @map("order_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+  @@map("wallet_transactions")
+}
+
+model VendorWallet {
+  id              Int      @id @default(autoincrement())
+  vendorId        Int      @unique @map("vendor_id")
+  balance         Decimal  @default(0) @db.Decimal(14, 2)
+  totalEarning    Decimal  @default(0) @map("total_earning") @db.Decimal(14, 2)
+  totalWithdrawn  Decimal  @default(0) @map("total_withdrawn") @db.Decimal(14, 2)
+  pendingWithdraw Decimal  @default(0) @map("pending_withdraw") @db.Decimal(14, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@map("vendor_wallets")
+}
+
+model DeliveryManWallet {
+  id              Int      @id @default(autoincrement())
+  deliveryManId   Int      @unique @map("delivery_man_id")
+  balance         Decimal  @default(0) @db.Decimal(14, 2)
+  totalEarning    Decimal  @default(0) @map("total_earning") @db.Decimal(14, 2)
+  totalWithdrawn  Decimal  @default(0) @map("total_withdrawn") @db.Decimal(14, 2)
+  pendingWithdraw Decimal  @default(0) @map("pending_withdraw") @db.Decimal(14, 2)
+  /// COD cash the driver holds and must hand over (cash-in-hand limit check).
+  collectedCash   Decimal  @default(0) @map("collected_cash") @db.Decimal(14, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  deliveryMan DeliveryMan @relation(fields: [deliveryManId], references: [id], onDelete: Cascade)
+
+  @@map("delivery_man_wallets")
+}
+
+/// Vendor / driver wallet ledger. Exactly one of vendorId / deliveryManId is set
+/// (enforced by a CHECK constraint in the migration).
+model PartnerWalletTransaction {
+  id                Int                 @id @default(autoincrement())
+  ownerType         ActorType           @map("owner_type")
+  vendorId          Int?                @map("vendor_id")
+  deliveryManId     Int?                @map("delivery_man_id")
+  type              PartnerWalletTxType
+  credit            Decimal             @default(0) @db.Decimal(14, 2)
+  debit             Decimal             @default(0) @db.Decimal(14, 2)
+  balance           Decimal             @default(0) @db.Decimal(14, 2)
+  orderId           Int?                @map("order_id")
+  withdrawRequestId Int?                @map("withdraw_request_id")
+  adPurchaseId      Int?                @map("ad_purchase_id")
+  reference         String?
+  note              String?
+  createdById       Int?                @map("created_by_id")
+  createdAt         DateTime            @default(now()) @map("created_at")
+
+  vendor      Vendor?      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  deliveryMan DeliveryMan? @relation(fields: [deliveryManId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, createdAt])
+  @@index([deliveryManId, createdAt])
+  @@index([orderId])
+  @@map("partner_wallet_transactions")
+}
+
+/// Admin-defined payout method (Bank transfer, Telebirr, CBE Birr ...).
+/// methodFields: [{ "input_name": "account_number", "input_type": "text", "is_required": true }]
+model WithdrawMethod {
+  id           Int      @id @default(autoincrement())
+  methodName   String   @map("method_name")
+  methodFields Json     @default("[]") @map("method_fields")
+  isDefault    Boolean  @default(false) @map("is_default")
+  status       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  payoutAccounts PayoutAccount[]
+
+  @@map("withdraw_methods")
+}
+
+/// A vendor's or driver's saved payout account for a WithdrawMethod.
+model PayoutAccount {
+  id               Int       @id @default(autoincrement())
+  ownerType        ActorType @map("owner_type")
+  vendorId         Int?      @map("vendor_id")
+  deliveryManId    Int?      @map("delivery_man_id")
+  withdrawMethodId Int       @map("withdraw_method_id")
+  details          Json
+  isDefault        Boolean   @default(false) @map("is_default")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  vendor           Vendor?           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  deliveryMan      DeliveryMan?      @relation(fields: [deliveryManId], references: [id], onDelete: Cascade)
+  withdrawMethod   WithdrawMethod    @relation(fields: [withdrawMethodId], references: [id], onDelete: Restrict)
+  withdrawRequests WithdrawRequest[]
+
+  @@index([vendorId])
+  @@index([deliveryManId])
+  @@map("payout_accounts")
+}
+
+model WithdrawRequest {
+  id              Int            @id @default(autoincrement())
+  ownerType       ActorType      @map("owner_type")
+  vendorId        Int?           @map("vendor_id")
+  deliveryManId   Int?           @map("delivery_man_id")
+  payoutAccountId Int?           @map("payout_account_id")
+  amount          Decimal        @db.Decimal(14, 2)
+  status          WithdrawStatus @default(pending)
+  note            String?
+  adminNote       String?        @map("admin_note")
+  transactionRef  String?        @map("transaction_ref")
+  processedById   Int?           @map("processed_by_id")
+  processedAt     DateTime?      @map("processed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  vendor        Vendor?        @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  deliveryMan   DeliveryMan?   @relation(fields: [deliveryManId], references: [id], onDelete: Restrict)
+  payoutAccount PayoutAccount? @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([vendorId])
+  @@index([deliveryManId])
+  @@map("withdraw_requests")
+}
+
+/// Cash an admin collected from a driver (reduces the driver's collected_cash).
+model CashCollection {
+  id            Int      @id @default(autoincrement())
+  deliveryManId Int      @map("delivery_man_id")
+  amount        Decimal  @db.Decimal(14, 2)
+  method        String   @default("cash")
+  reference     String?
+  note          String?
+  collectedById Int?     @map("collected_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  deliveryMan DeliveryMan @relation(fields: [deliveryManId], references: [id], onDelete: Restrict)
+
+  @@index([deliveryManId, createdAt])
+  @@map("cash_collections")
+}
+
+/// Online payment attempt (final phase). idempotencyKey + providerRef make webhook
+/// handling idempotent. Polymorphic target (order / group / wallet top-up / ad).
+model PaymentTransaction {
+  id             String         @id @default(uuid())
+  purpose        PaymentPurpose
+  orderId        Int?           @map("order_id")
+  orderGroupId   Int?           @map("order_group_id")
+  adPurchaseId   Int?           @map("ad_purchase_id")
+  customerId     Int?           @map("customer_id")
+  guestId        String?        @map("guest_id")
+  vendorId       Int?           @map("vendor_id")
+  provider       String
+  amount         Decimal        @db.Decimal(14, 2)
+  currency       String         @default("ETB")
+  status         PaymentStatus  @default(pending)
+  providerRef    String?        @unique @map("provider_ref")
+  idempotencyKey String         @unique @map("idempotency_key")
+  checkoutUrl    String?        @map("checkout_url")
+  rawResponse    Json?          @map("raw_response")
+  failureReason  String?        @map("failure_reason")
+  refundedAmount Decimal        @default(0) @map("refunded_amount") @db.Decimal(14, 2)
+  paidAt         DateTime?      @map("paid_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  @@index([orderId])
+  @@index([status])
+  @@index([customerId])
+  @@map("payment_transactions")
+}
+
+// ---------------------------------------------------------------- campaigns --------
+
+/// Basic (store) campaign. Wire: BasicCampaignModel (available_date_starts/ends,
+/// start_time, end_time, stores[]).
+model Campaign {
+  id                  Int      @id @default(autoincrement())
+  title               String
+  description         String?
+  image               String?
+  moduleId            Int?     @map("module_id")
+  zoneId              Int?     @map("zone_id")
+  availableDateStarts DateTime @map("available_date_starts") @db.Date
+  availableDateEnds   DateTime @map("available_date_ends") @db.Date
+  startTime           String?  @map("start_time")
+  endTime             String?  @map("end_time")
+  status              Boolean  @default(true)
+  translations        Json?
+  createdById         Int?     @map("created_by_id")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  stores CampaignStore[]
+
+  @@index([moduleId])
+  @@index([availableDateStarts, availableDateEnds])
+  @@map("campaigns")
+}
+
+/// Store participation in a campaign (vendor joins, admin approves).
+model CampaignStore {
+  campaignId Int                @map("campaign_id")
+  storeId    Int                @map("store_id")
+  status     ItemApprovalStatus @default(pending)
+  joinedAt   DateTime           @default(now()) @map("joined_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  store    Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, storeId])
+  @@index([storeId])
+  @@map("campaign_stores")
+}
+
+/// Item campaign: a time-boxed special price for an existing item
+/// (cart_items.item_campaign_id points here).
+model ItemCampaign {
+  id             Int                @id @default(autoincrement())
+  itemId         Int                @map("item_id")
+  title          String?
+  description    String?
+  image          String?
+  price          Decimal?           @db.Decimal(14, 2)
+  discount       Decimal            @default(0) @db.Decimal(14, 2)
+  discountType   String             @default("percent") @map("discount_type")
+  startDate      DateTime           @map("start_date") @db.Date
+  endDate        DateTime           @map("end_date") @db.Date
+  startTime      String?            @map("start_time")
+  endTime        String?            @map("end_time")
+  stockLimit     Int?               @map("stock_limit")
+  sold           Int                @default(0)
+  moduleId       Int?               @map("module_id")
+  zoneId         Int?               @map("zone_id")
+  status         Boolean            @default(true)
+  approvalStatus ItemApprovalStatus @default(pending) @map("approval_status")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([startDate, endDate])
+  @@map("item_campaigns")
+}
+
+// ------------------------------------------------------------ paid promotions ------
+
+/// Admin-defined ad slot with a price per day (home slider, category page, product boost ...).
+/// longRunDiscounts: [{ "min_days": 30, "percent": 10 }]
+model AdPlacement {
+  id               Int      @id @default(autoincrement())
+  code             String   @unique
+  name             String
+  description      String?
+  kind             AdKind   @default(banner)
+  pricePerDay      Decimal  @map("price_per_day") @db.Decimal(14, 2)
+  maxActiveSlots   Int      @default(5) @map("max_active_slots")
+  minDays          Int      @default(1) @map("min_days")
+  maxDays          Int      @default(90) @map("max_days")
+  imageWidth       Int?     @map("image_width")
+  imageHeight      Int?     @map("image_height")
+  longRunDiscounts Json?    @map("long_run_discounts")
+  moduleId         Int?     @map("module_id")
+  position         Int      @default(0)
+  status           Boolean  @default(true)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  purchases AdPurchase[]
+
+  @@map("ad_placements")
+}
+
+/// A vendor's paid banner or product boost. Paid -> admin review -> live on its dates.
+/// Rejected or cancelled before start = refund to the vendor wallet.
+model AdPurchase {
+  id                   Int              @id @default(autoincrement())
+  vendorId             Int              @map("vendor_id")
+  storeId              Int              @map("store_id")
+  placementId          Int              @map("placement_id")
+  kind                 AdKind           @default(banner)
+  zoneId               Int?             @map("zone_id")
+  moduleId             Int?             @map("module_id")
+  itemId               Int?             @map("item_id")
+  title                String?
+  image                String?
+  startDate            DateTime         @map("start_date") @db.Date
+  endDate              DateTime         @map("end_date") @db.Date
+  days                 Int
+  pricePerDay          Decimal          @map("price_per_day") @db.Decimal(14, 2)
+  discountAmount       Decimal          @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  totalAmount          Decimal          @map("total_amount") @db.Decimal(14, 2)
+  paymentMethod        AdPaymentMethod? @map("payment_method")
+  paymentStatus        PaymentStatus    @default(unpaid) @map("payment_status")
+  paymentProof         String[]         @default([]) @map("payment_proof")
+  paymentTransactionId String?          @map("payment_transaction_id")
+  status               AdStatus         @default(pending_payment)
+  rejectionReason      String?          @map("rejection_reason")
+  reviewedById         Int?             @map("reviewed_by_id")
+  reviewedAt           DateTime?        @map("reviewed_at")
+  canceledAt           DateTime?        @map("canceled_at")
+  impressions          Int              @default(0)
+  clicks               Int              @default(0)
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  vendor    Vendor      @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  store     Store       @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  placement AdPlacement @relation(fields: [placementId], references: [id], onDelete: Restrict)
+  item      Item?       @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  banner    Banner?
+  stats     AdStat[]
+
+  @@index([vendorId])
+  @@index([status])
+  @@index([placementId, startDate, endDate])
+  @@index([itemId])
+  @@map("ad_purchases")
+}
+
+model AdStat {
+  adPurchaseId Int      @map("ad_purchase_id")
+  date         DateTime @db.Date
+  impressions  Int      @default(0)
+  clicks       Int      @default(0)
+
+  adPurchase AdPurchase @relation(fields: [adPurchaseId], references: [id], onDelete: Cascade)
+
+  @@id([adPurchaseId, date])
+  @@map("ad_stats")
+}
+
+// --------------------------------------------------------- approvals & moderation --
+
+/// One admin approval queue for: new vendors, store profile changes, new drivers,
+/// items in moderated modules, paid ads and documents. `payload` holds proposed
+/// changes (store_change) so the live record keeps its old values until approved.
+model ApprovalRequest {
+  id                Int                   @id @default(autoincrement())
+  subjectType       ApprovalSubjectType   @map("subject_type")
+  subjectId         Int                   @map("subject_id")
+  vendorId          Int?                  @map("vendor_id")
+  deliveryManId     Int?                  @map("delivery_man_id")
+  storeId           Int?                  @map("store_id")
+  requestedByType   ActorType             @map("requested_by_type")
+  requestedById     Int?                  @map("requested_by_id")
+  payload           Json?
+  status            ApprovalRequestStatus @default(pending)
+  decisionReason    String?               @map("decision_reason")
+  reviewedById      Int?                  @map("reviewed_by_id")
+  reviewedAt        DateTime?             @map("reviewed_at")
+  resubmissionCount Int                   @default(0) @map("resubmission_count")
+  submittedAt       DateTime              @default(now()) @map("submitted_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  actions ApprovalAction[]
+
+  @@index([subjectType, status, submittedAt])
+  @@index([subjectType, subjectId])
+  @@index([vendorId])
+  @@index([deliveryManId])
+  @@map("approval_requests")
+}
+
+/// History of an approval request (submitted, approved, rejected, resubmitted ...).
+model ApprovalAction {
+  id                Int                @id @default(autoincrement())
+  approvalRequestId Int                @map("approval_request_id")
+  action            ApprovalActionType
+  actorType         ActorType          @map("actor_type")
+  actorId           Int?               @map("actor_id")
+  note              String?
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  approvalRequest ApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
+
+  @@index([approvalRequestId])
+  @@map("approval_actions")
+}
+
+/// "Report this listing" from customers, handled by admin staff.
+model ProductReport {
+  id          Int          @id @default(autoincrement())
+  itemId      Int?         @map("item_id")
+  storeId     Int?         @map("store_id")
+  customerId  Int?         @map("customer_id")
+  guestId     String?      @map("guest_id")
+  reason      String
+  description String?
+  status      ReportStatus @default(open)
+  resolution  String?
+  handledById Int?         @map("handled_by_id")
+  handledAt   DateTime?    @map("handled_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([itemId])
+  @@index([storeId])
+  @@map("product_reports")
+}
+
+// ---------------------------------------------------- notifications & messaging ----
+
+model NotificationPreference {
+  id         Int                 @id @default(autoincrement())
+  actorType  ActorType           @map("actor_type")
+  actorId    Int                 @map("actor_id")
+  channel    NotificationChannel
+  /// orders | promotions | account | chat
+  eventGroup String              @map("event_group")
+  enabled    Boolean             @default(true)
+  updatedAt  DateTime            @updatedAt @map("updated_at")
+
+  @@unique([actorType, actorId, channel, eventGroup], map: "notification_preferences_actor_channel_event_key")
+  @@map("notification_preferences")
+}
+
+/// In-app inbox for vendors, vendor staff, drivers and admins (customers keep using
+/// app_notifications). actorId null = broadcast to every actor of that type.
+model InboxNotification {
+  id          Int       @id @default(autoincrement())
+  actorType   ActorType @map("actor_type")
+  actorId     Int?      @map("actor_id")
+  title       String
+  description String?
+  image       String?
+  type        String?
+  data        Json?
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([actorType, actorId, createdAt])
+  @@map("inbox_notifications")
+}
+
+model PushNotificationLog {
+  id                BigInt        @id @default(autoincrement())
+  actorType         ActorType?    @map("actor_type")
+  actorId           Int?          @map("actor_id")
+  topic             String?
+  title             String
+  body              String?
+  data              Json?
+  status            MessageStatus @default(queued)
+  error             String?
+  providerMessageId String?       @map("provider_message_id")
+  sentAt            DateTime?     @map("sent_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  @@index([actorType, actorId])
+  @@index([status])
+  @@map("push_notification_logs")
+}
+
+/// SMS delivery log (AfroMessage). The message body is NOT stored because it can
+/// contain an OTP; `purpose` is the template key (otp_verification, vendor_approved ...).
+model SmsLog {
+  id                BigInt        @id @default(autoincrement())
+  phone             String
+  purpose           String
+  provider          String        @default("afromessage")
+  providerMessageId String?       @map("provider_message_id")
+  status            MessageStatus @default(queued)
+  error             String?
+  attempts          Int           @default(0)
+  sentAt            DateTime?     @map("sent_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  @@index([phone])
+  @@index([status])
+  @@map("sms_logs")
+}
+
+// ----------------------------------------------------------------- support ---------
+
+/// Support ticket from any actor; type=dispute covers order disputes.
+model SupportTicket {
+  id              Int            @id @default(autoincrement())
+  ticketNumber    String         @unique @map("ticket_number")
+  openerType      ActorType      @map("opener_type")
+  openerId        Int?           @map("opener_id")
+  guestId         String?        @map("guest_id")
+  type            TicketType     @default(general)
+  orderId         Int?           @map("order_id")
+  subject         String
+  priority        TicketPriority @default(normal)
+  status          TicketStatus   @default(open)
+  assignedAdminId Int?           @map("assigned_admin_id")
+  closedAt        DateTime?      @map("closed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  messages SupportTicketMessage[]
+
+  @@index([status, priority])
+  @@index([openerType, openerId])
+  @@index([orderId])
+  @@map("support_tickets")
+}
+
+model SupportTicketMessage {
+  id          Int       @id @default(autoincrement())
+  ticketId    Int       @map("ticket_id")
+  senderType  ActorType @map("sender_type")
+  senderId    Int?      @map("sender_id")
+  message     String
+  attachments String[]  @default([])
+  /// Staff-only internal note, never shown to the ticket opener.
+  isInternal  Boolean   @default(false) @map("is_internal")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_messages")
+}
+
+// ------------------------------------------------------------------- ops -----------
+
+/// Admin-editable platform settings (dispatch radius/rounds, driver cash limit, delay
+/// alert thresholds, referral reward, VAT ...). Kept apart from AppConfig because
+/// AppConfig is returned publicly by GET /config; only isPublic rows may be exposed.
+model BusinessSetting {
+  key         String   @id
+  group       String
+  value       Json
+  isPublic    Boolean  @default(false) @map("is_public")
+  description String?
+  updatedById Int?     @map("updated_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([group])
+  @@map("business_settings")
+}
+
+/// Force-update / latest version per app and platform.
+model AppVersion {
+  id             Int         @id @default(autoincrement())
+  app            AppKind
+  platform       AppPlatform
+  minimumVersion String      @map("minimum_version")
+  latestVersion  String      @map("latest_version")
+  forceUpdate    Boolean     @default(false) @map("force_update")
+  downloadUrl    String?     @map("download_url")
+  releaseNotes   String?     @map("release_notes")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  @@unique([app, platform])
+  @@map("app_versions")
 }
