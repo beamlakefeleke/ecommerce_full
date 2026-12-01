@@ -82,6 +82,44 @@ export class ItemService {
     return items.map((i) => itemToWire(i));
   }
 
+  // GET /items/set-menu -> bare Item[] (food set-menus; items flagged recommended in food)
+  async getSetMenu(ctx: ZoneContext): Promise<unknown[]> {
+    const items = await this.prisma.item.findMany({
+      where: { ...this.zoneFilter(ctx), recommended: true },
+      orderBy: { id: 'desc' },
+      take: 50,
+    });
+    return items.map((i) => itemToWire(i));
+  }
+
+  // GET /items/suggested?recommended=1&store_id=&offset=&limit=
+  //   -> CartSuggestItemModel envelope { total_size, limit, offset, items }
+  async getSuggested(
+    storeId: number | null,
+    offset: number,
+    limit = 50,
+  ): Promise<Record<string, unknown>> {
+    const where: Prisma.ItemWhereInput = {
+      status: true,
+      ...(storeId ? { storeId } : {}),
+    };
+    const [total, items] = await Promise.all([
+      this.prisma.item.count({ where }),
+      this.prisma.item.findMany({
+        where,
+        orderBy: [{ popular: 'desc' }, { id: 'desc' }],
+        skip: (offset - 1) * limit,
+        take: limit,
+      }),
+    ]);
+    return {
+      total_size: total,
+      limit: String(limit),
+      offset: String(offset),
+      items: items.map((i) => itemToWire(i)),
+    };
+  }
+
   // GET /items/discounted?type= -> bare Item[]
   async getDiscounted(ctx: ZoneContext, type: string): Promise<unknown[]> {
     const items = await this.prisma.item.findMany({

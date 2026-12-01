@@ -6,6 +6,8 @@ import {
 import { Order, OrderDetail, Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { itemToWire } from '../item/item.serializer';
+import { storeToWire } from '../store/store.serializer';
+import { orderToWire } from './order.serializer';
 
 export interface OrderOwner {
   customerId?: number;
@@ -45,47 +47,55 @@ export class OrderService {
     });
   }
 
-  private orderToWire(o: Order): Record<string, unknown> {
-    return {
-      id: o.id,
-      user_id: o.customerId,
-      order_amount: Number(o.orderAmount),
-      coupon_discount_amount: Number(o.couponDiscount),
-      coupon_discount_title: o.couponDiscountTitle,
-      payment_status: o.paymentStatus,
-      order_status: o.orderStatus,
-      total_tax_amount: Number(o.taxAmount),
-      payment_method: o.paymentMethod,
-      coupon_code: o.couponCode,
-      order_note: o.orderNote,
-      order_type: o.orderType,
-      created_at: o.createdAt,
-      updated_at: o.updatedAt,
-      delivery_charge: Number(o.deliveryCharge),
-      schedule_at: o.scheduleAt,
-      otp: o.otp,
-      pending: o.pendingAt,
-      accepted: o.acceptedAt,
-      confirmed: o.confirmedAt,
-      processing: o.processingAt,
-      handover: o.handoverAt,
-      picked_up: o.pickedUpAt,
-      delivered: o.deliveredAt,
-      canceled: o.canceledAt,
-      refund_requested: o.refundRequestedAt,
-      refunded: o.refundedAt,
-      store_id: o.storeId,
-      dm_tips: Number(o.dmTips),
-      distance: Number(o.distance),
-      delivery_address: {
-        address: o.address,
-        address_type: o.addressType,
-        contact_person_name: o.contactPersonName,
-        contact_person_number: o.contactPersonNumber,
-        latitude: o.latitude,
-        longitude: o.longitude,
-      },
-    };
+  /**
+   * Builds the full OrderModel wire for a set of orders, batch-loading the embedded
+   * store, delivery man and line-item count so there is no N+1 query. Uses the shared
+   * order.serializer (fixes B1: all money keys present and numeric).
+   */
+  private async serializeOrders(
+    orders: Order[],
+  ): Promise<Record<string, unknown>[]> {
+    if (orders.length === 0) return [];
+
+    const storeIds = [
+      ...new Set(orders.map((o) => o.storeId).filter((v): v is number => v != null)),
+    ];
+    const dmIds = [
+      ...new Set(
+        orders.map((o) => o.deliveryManId).filter((v): v is number => v != null),
+      ),
+    ];
+    const orderIds = orders.map((o) => o.id);
+
+    const [stores, deliveryMen, grouped] = await Promise.all([
+      storeIds.length
+        ? this.prisma.store.findMany({
+            where: { id: { in: storeIds } },
+            include: { discounts: { take: 1 }, schedules: true },
+          })
+        : Promise.resolve([]),
+      dmIds.length
+        ? this.prisma.deliveryMan.findMany({ where: { id: { in: dmIds } } })
+        : Promise.resolve([]),
+      this.prisma.orderDetail.groupBy({
+        by: ['orderId'],
+        where: { orderId: { in: orderIds } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const storeMap = new Map(stores.map((s) => [s.id, storeToWire(s)]));
+    const dmMap = new Map(deliveryMen.map((d) => [d.id, d]));
+    const countMap = new Map(grouped.map((g) => [g.orderId, g._count._all]));
+
+    return orders.map((o) =>
+      orderToWire(o, {
+        store: o.storeId != null ? (storeMap.get(o.storeId) ?? null) : null,
+        deliveryMan:
+          o.deliveryManId != null ? (dmMap.get(o.deliveryManId) ?? null) : null,
+        detailsCount: countMap.get(o.id) ?? 0,
+      }),
+    );
   }
 
   private detailToWire(
@@ -137,7 +147,7 @@ export class OrderService {
       total_size: total,
       limit: String(limit),
       offset: String(offset),
-      orders: orders.map((o) => this.orderToWire(o)),
+      orders: await this.serializeOrders(orders),
     };
   }
 
@@ -190,7 +200,44 @@ export class OrderService {
         errors: [{ code: 'not_found', message: 'Order not found' }],
       });
     }
-    return this.orderToWire(order);
+    const [wire] = await this.serializeOrders([order]);
+    return wire;
+  }
+
+  // GET /customer/order/timeline?order_id= -> the shared status history (progress steps)
+  async getTimeline(
+    owner: OrderOwner,
+    orderId: number,
+  ): Promise<Record<string, unknown>> {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, ...this.ownerWhere(owner) },
+      select: { id: true, orderStatus: true, deliveryStatus: true },
+    });
+    if (!order) {
+      throw new NotFoundException({
+        message: 'Order not found',
+        errors: [{ code: 'not_found', message: 'Order not found' }],
+      });
+    }
+    const history = await this.prisma.orderStatusHistory.findMany({
+      where: { orderId },
+      orderBy: { id: 'asc' },
+    });
+    return {
+      order_id: order.id,
+      order_status: order.orderStatus,
+      delivery_status: order.deliveryStatus,
+      timeline: history.map((h) => ({
+        order_status: h.orderStatus,
+        delivery_status: h.deliveryStatus,
+        by: h.actorType,
+        note: h.note,
+        eta_minutes: h.etaMinutes,
+        latitude: h.latitude,
+        longitude: h.longitude,
+        created_at: h.createdAt,
+      })),
+    };
   }
 
   async getCancelReasons(): Promise<{ reasons: unknown[] }> {

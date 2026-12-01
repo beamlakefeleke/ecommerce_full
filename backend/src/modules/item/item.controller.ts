@@ -84,6 +84,28 @@ export class ItemController {
   }
 
   @Public()
+  @Get('items/set-menu')
+  @ApiOperation({ summary: 'Set-menu items (food)' })
+  setMenu(@ZoneCtx() ctx: ZoneContext) {
+    return this.items.getSetMenu(ctx);
+  }
+
+  @Public()
+  @Get('items/suggested')
+  @ApiOperation({ summary: 'Suggested items for the cart store (paginated envelope)' })
+  @ApiQuery({ name: 'store_id', required: false })
+  @ApiQuery({ name: 'recommended', required: false })
+  @ApiQuery({ name: 'offset', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  suggested(
+    @Query('store_id') storeId?: string,
+    @Query('offset', new DefaultValuePipe(1), ParseIntPipe) offset = 1,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit = 50,
+  ) {
+    return this.items.getSuggested(storeId ? Number(storeId) : null, offset, limit);
+  }
+
+  @Public()
   @Get('items/details/:id')
   @ApiOperation({ summary: 'Item details' })
   details(@Param('id', ParseIntPipe) id: number) {

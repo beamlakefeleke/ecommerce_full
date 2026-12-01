@@ -8,17 +8,22 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { JwtPayload } from '../../common/auth/jwt.strategy';
+import { JwtPayload } from '../../common/auth/actor.types';
+import type { ChatPartyType } from '@prisma/client';
 
 /**
- * Realtime chat gateway. Customers join a private room `customer:<id>`; when a message is
- * persisted, ChatService emits `message:new` to that room so open clients update live.
+ * Realtime chat gateway. Each actor joins a private room `<party>:<id>` (customer,
+ * vendor, delivery_man, admin), so ChatService can push `message:new` to BOTH sides of a
+ * conversation (fixes B10's one-sided chat at the transport layer).
  *
- * Scales across instances via the Redis adapter (wired in main.ts). The socket handshake
- * carries the JWT as `auth.token` or the `Authorization` header; invalid tokens are
- * disconnected.
+ * CORS uses the configured origins instead of `*` (fixes B12). The handshake token is
+ * verified and must be an actor type we chat with; anything else is disconnected.
+ * Scales across instances via the Redis adapter wired in main.ts.
  */
-@WebSocketGateway({ cors: { origin: '*' }, namespace: '/chat' })
+@WebSocketGateway({
+  namespace: '/chat',
+  cors: { origin: (process.env.CORS_ORIGINS ?? '*').split(',').map((o) => o.trim()) },
+})
 export class ChatGateway
   implements OnGatewayConnection, OnGatewayDisconnect
 {
@@ -44,8 +49,14 @@ export class ChatGateway
       const payload = await this.jwt.verifyAsync<JwtPayload>(token, {
         secret: this.config.get<string>('jwt.accessSecret'),
       });
-      client.data.customerId = payload.sub;
-      await client.join(`customer:${payload.sub}`);
+      const party = this.partyFor(payload.type);
+      if (!party) {
+        client.disconnect(true);
+        return;
+      }
+      client.data.party = party;
+      client.data.userId = payload.sub;
+      await client.join(this.room(party, payload.sub));
     } catch {
       client.disconnect(true);
     }
@@ -55,8 +66,34 @@ export class ChatGateway
     this.logger.debug(`socket disconnected: ${client.id}`);
   }
 
-  /** Push a newly-persisted message to the recipient customer's room. */
+  /** Map a JWT actor type to a chat party room prefix. */
+  private partyFor(type: string): ChatPartyType | null {
+    switch (type) {
+      case 'customer':
+        return 'customer';
+      case 'vendor':
+      case 'vendor_employee':
+        return 'vendor';
+      case 'delivery_man':
+        return 'delivery_man';
+      case 'admin':
+        return 'admin';
+      default:
+        return null;
+    }
+  }
+
+  private room(party: ChatPartyType, id: number): string {
+    return `${party}:${id}`;
+  }
+
+  /** Push a newly-persisted message to one party's room (either side of a chat). */
+  emitToParty(party: ChatPartyType, id: number, payload: unknown): void {
+    this.server?.to(this.room(party, id)).emit('message:new', payload);
+  }
+
+  /** Back-compat helper: emit to a customer room. */
   emitNewMessage(customerId: number, payload: unknown): void {
-    this.server?.to(`customer:${customerId}`).emit('message:new', payload);
+    this.emitToParty('customer', customerId, payload);
   }
 }

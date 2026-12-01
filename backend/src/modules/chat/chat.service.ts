@@ -46,6 +46,7 @@ export class ChatService {
     c: Conversation,
     lastMessage?: ChatMessage | null,
     unread = 0,
+    receiver?: Record<string, unknown> | null,
   ): Record<string, unknown> {
     return {
       id: c.id,
@@ -58,19 +59,75 @@ export class ChatService {
       last_message_time: c.lastMessageTime,
       created_at: c.createdAt,
       updated_at: c.updatedAt,
-      // sender is the customer; sender/receiver profiles are resolved once the
-      // owning modules exist. receiver carries at least the linkage ids.
       sender: null,
-      receiver: {
-        id: c.receiverId,
-        f_name: null,
-        l_name: null,
-        phone: null,
-        email: null,
-        image: null,
-      },
+      receiver:
+        receiver ??
+        {
+          id: c.receiverId,
+          f_name: null,
+          l_name: null,
+          phone: null,
+          email: null,
+          image: null,
+        },
       last_message: lastMessage ? this.messageToWire(lastMessage) : null,
     };
+  }
+
+  /**
+   * Resolves the counterparty profile for a conversation (fixes B10): vendor (its store
+   * name + owner), delivery man, or admin. Returns the { id, f_name, l_name, phone,
+   * email, image } shape the client reads.
+   */
+  private async resolveReceiver(
+    receiverType: ChatPartyType,
+    receiverId: number,
+  ): Promise<Record<string, unknown>> {
+    const base = {
+      id: receiverId,
+      f_name: null as string | null,
+      l_name: null as string | null,
+      phone: null as string | null,
+      email: null as string | null,
+      image: null as string | null,
+    };
+    try {
+      if (receiverType === ChatPartyType.vendor) {
+        const store = await this.prisma.store.findUnique({
+          where: { id: receiverId },
+          include: { vendor: true },
+        });
+        if (store) {
+          return {
+            id: store.id,
+            f_name: store.name,
+            l_name: null,
+            phone: store.phone ?? store.vendor?.phone ?? null,
+            email: store.email ?? store.vendor?.email ?? null,
+            image: store.logo,
+          };
+        }
+      } else if (receiverType === ChatPartyType.delivery_man) {
+        const dm = await this.prisma.deliveryMan.findUnique({
+          where: { id: receiverId },
+        });
+        if (dm) {
+          return {
+            id: dm.id,
+            f_name: dm.fName,
+            l_name: dm.lName,
+            phone: dm.phone,
+            email: dm.email,
+            image: dm.image,
+          };
+        }
+      } else if (receiverType === ChatPartyType.admin) {
+        return { ...base, f_name: 'Support' };
+      }
+    } catch {
+      /* fall through to base */
+    }
+    return base;
   }
 
   private async unreadCount(
@@ -110,7 +167,8 @@ export class ChatService {
             })
           : null;
         const unread = await this.unreadCount(c.id, customerId);
-        return this.conversationToWire(c, last, unread);
+        const receiver = await this.resolveReceiver(c.receiverType, c.receiverId);
+        return this.conversationToWire(c, last, unread, receiver);
       }),
     );
 
@@ -179,7 +237,15 @@ export class ChatService {
       limit: PAGE,
       offset,
       status: true,
-      conversation: this.conversationToWire(conversation),
+      conversation: this.conversationToWire(
+        conversation,
+        null,
+        0,
+        await this.resolveReceiver(
+          conversation.receiverType,
+          conversation.receiverId,
+        ),
+      ),
       messages: messages.map((m) => this.messageToWire(m)),
     };
   }

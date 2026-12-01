@@ -99,6 +99,19 @@ export class OrderController {
   }
 
   @OptionalAuth()
+  @Get('timeline')
+  @ApiOperation({ summary: 'Order progress timeline (shared status history)' })
+  @ApiQuery({ name: 'order_id' })
+  @ApiQuery({ name: 'guest_id', required: false })
+  timeline(
+    @CurrentUser() user: AuthUser | undefined,
+    @Query('order_id', ParseIntPipe) orderId: number,
+    @Query('guest_id') guestId?: string,
+  ) {
+    return this.orders.getTimeline(this.owner(user, guestId), orderId);
+  }
+
+  @OptionalAuth()
   @Get('cancellation-reasons')
   @ApiOperation({ summary: 'Order cancellation reasons' })
   cancelReasons() {

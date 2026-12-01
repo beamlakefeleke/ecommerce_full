@@ -688,7 +688,59 @@ phase so you can review before the next one.
 | Step | Status | Files |
 |---|---|---|
 | Database (schema, migration, seed) | **Done** | `backend/prisma/schema.prisma`, `backend/prisma/migrations/20261130090000_multi_actor_marketplace/migration.sql`, `backend/prisma/seed.ts`, `backend/src/common/auth/permissions.ts` |
-| Rest of Phase 1 (multi-actor auth, storage, queue, AfroMessage, FCM) | Next | — |
+| Multi-actor auth + permissions (§4.1) | **Done** | `backend/src/common/auth/actor.types.ts`, `actor.decorator.ts`, `actor.guard.ts`, `permission.guard.ts`, `jwt.strategy.ts` (rewritten), `auth.decorators.ts` (updated import), `modules/auth/services/token.service.ts` (actor-aware), `app.module.ts` (global guards) |
+| Storage service (public + private/KYC, signed links) | **Done** | `backend/src/core/storage/*` (`storage.service.ts`, `storage.controller.ts`, `storage.module.ts`, `storage.types.ts`) |
+| Queue core (BullMQ) | **Done** | `backend/src/core/queue/*` (`queue.service.ts`, `queue.module.ts`, `queue.constants.ts`) |
+| Messaging (AfroMessage SMS, FCM push, email) + OTP delivery (fixes B6) | **Done** | `backend/src/modules/messaging/*`, `modules/auth/services/otp.service.ts`, `core/config/configuration.ts`, `.env.example` |
+| **Phase 1 complete.** | Done | — |
+| Phase 2 — missing customer endpoints: `zone/list`, `campaigns/basic`, `campaigns/basic-campaign-details`, `campaigns/item`, `items/set-menu`, `items/suggested` | **Done** | `modules/zone/*`, `modules/campaign/*`, `modules/item/item.service.ts` + `item.controller.ts` |
+| Phase 2 — generic catalog serialization (attributes, variants, brand, condition on items) | **Done** | `modules/item/item.serializer.ts` |
+| Phase 2 — commission resolver + money model | **Done** | `modules/commission/*` |
+| Phase 2 — server-side pricing (fixes B2) | **Done** | `modules/checkout/pricing.service.ts` |
+| Phase 2 — checkout stock/coupon/wallet/otp/zone/commission on place (fixes B3) | **Done** | `modules/checkout/checkout.service.ts` |
+| Phase 2 — order state machine + money settlement + loyalty + referral (fixes B7) | **Done** | `modules/order/order-state.service.ts` |
+| Phase 2 — full OrderModel wire + store/driver embeds (fixes B1) | **Done** | `modules/order/order.serializer.ts`, `order.service.ts` |
+| Phase 2 — order progress timeline endpoint | **Done** | `modules/order/order.controller.ts` (`GET /customer/order/timeline`) |
+| Phase 2 — wallet ledger on WalletTransaction (fixes B4); extra_charge/most-tips real data (fixes B11) | **Done** | `modules/wallet/wallet.service.ts`, `modules/checkout/checkout.service.ts` |
+| Phase 2 — attribute/brand/price/condition filters + sort on item search | **Done** | `modules/search/search.service.ts`, `search.controller.ts` |
+| Phase 2 — returns module (policy window, request/list/cancel) | **Done** | `modules/returns/*` (`GET/POST /customer/returns`, `PUT /customer/returns/:id/cancel`) |
+| Phase 2 — chat counterparty profiles (fixes B10) + actor rooms & configured CORS (fixes B12) | **Done** | `modules/chat/chat.service.ts`, `chat.gateway.ts` |
+| **Phase 2 complete.** | Done | — |
+| Core — admin settings reader/writer (business_settings, Redis-cached) | **Done** | `core/settings/*` |
+| Phase 3 — PostGIS nearest-eligible driver search | **Done** | `modules/dispatch/driver-search.service.ts` |
+| Phase 3 — dispatch: availability check, request/retry, search rounds, no-driver flow, accept/decline | **Done** | `modules/dispatch/dispatch.service.ts`, `dispatch.processor.ts`, `dispatch.controller.ts` (`GET /customer/delivery/availability`, `POST /customer/order/request-driver`) |
+| Phase 3 — tracking gateway (order/store/admin/driver rooms, offers, live location) | **Done** | `modules/dispatch/tracking.gateway.ts` |
+| Phase 3 — checkout triggers dispatch on delivery order placement | **Done** | `modules/checkout/checkout.service.ts` |
+| **Phase 3 complete.** | Done | — |
+| Phase 4 — Vendor auth: register (client `storeRegisterUri`, documents, pending approval), login, employee login, approval status | **Done** | `modules/vendor/vendor-auth.controller.ts`, `services/vendor-auth.service.ts`, `dto/vendor-auth.dto.ts` |
+| Phase 4 — Vendor store/profile/dashboard, schedules, open-close, business setup, image upload | **Done** | `modules/vendor/services/vendor-store.service.ts`, `vendor.controller.ts` |
+| Phase 4 — Vendor items: create/edit/variants, stock, status, soft delete + trash + restore, status summary (permanent delete = admin only) | **Done** | `modules/vendor/services/vendor-item.service.ts`, `dto/vendor-item.dto.ts` |
+| Phase 4 — Vendor orders: current/completed/board/details, update-status via shared state machine | **Done** | `modules/vendor/services/vendor-order.service.ts` |
+| Phase 4 — Vendor wallet: balance, ledger, payout accounts, withdraw requests | **Done** | `modules/vendor/services/vendor-wallet.service.ts`, `vendor-wallet.controller.ts` |
+| Phase 4 — vendor marketing (store coupons, discount window, campaign opt-in, review replies) | **Done** | `modules/vendor/services/vendor-marketing.service.ts`, `vendor-extras.controller.ts` |
+| Phase 4 — vendor staff & roles (permission-scoped employees) | **Done** | `modules/vendor/services/vendor-staff.service.ts` |
+| Phase 4 — vendor paid ads (quote, buy, pay from wallet / offline proof, cancel+refund) | **Done** | `modules/vendor/services/vendor-ads.service.ts` |
+| **Phase 4 complete** (vendor chat reuses the shared ChatService; wired per-actor in Phase 6 admin/chat pass) | Done | — |
+| Phase 5 — Driver auth: register (client `dmRegisterUri`, documents, pending approval), login, approval status | **Done** | `modules/delivery-man/dm-auth.controller.ts`, `services/dm-auth.service.ts`, `dto/dm-auth.dto.ts` |
+| Phase 5 — public `GET /get-vehicles`, `GET /delivery-man/last-location` (customer tracking) | **Done** | `modules/delivery-man/dm-public.controller.ts` |
+| Phase 5 — driver profile, online/offline, live location (emits to order room) | **Done** | `modules/delivery-man/services/dm-profile.service.ts` |
+| Phase 5 — delivery offers (accept/decline via DispatchService), current/history, status updates (pickup, deliver with OTP + proof photo) | **Done** | `modules/delivery-man/services/dm-order.service.ts`, `delivery-man.controller.ts` |
+| Phase 5 — driver wallet: earnings, cash-in-hand, payout accounts, withdrawals | **Done** | `modules/delivery-man/services/dm-wallet.service.ts` |
+| **Phase 5 core complete** (taxi-trip driver side folds into TaxiModule in a follow-up) | Done | — |
+| Phase 6 — admin auth (login + TOTP 2FA, profile, change password, logout) + audit log | **Done** | `modules/admin/controllers/admin-auth.controller.ts`, `services/admin-auth.service.ts`, `admin-audit.service.ts`, `totp.util.ts` |
+| Phase 6 — approval queue (vendors, drivers, items, ads): approve / reject / request-info, activates subject, signed KYC links, SMS+push | **Done** | `modules/admin/services/admin-approval.service.ts`, `controllers/admin-approval.controller.ts` |
+| Phase 6 — catalog: category tree (unlimited depth, move/disable), category attributes, zones (PostGIS polygon draw) | **Done** | `modules/admin/services/admin-catalog.service.ts`, `controllers/admin-catalog.controller.ts` |
+| Phase 6 — orders: list/filter, live board, details+timeline, status override, **manual driver assign**, refunds | **Done** | `modules/admin/services/admin-order.service.ts`, `controllers/admin-order.controller.ts` |
+| Phase 6 — dashboard KPIs + reports (sales series, by-module, top stores/drivers) | **Done** | `modules/admin/services/admin-report.service.ts`, `controllers/admin-report.controller.ts` |
+| Phase 6 — users: customers (block, wallet/loyalty adjust), vendors (suspend/reinstate, store commission), drivers (suspend/reinstate) | **Done** | `modules/admin/services/admin-user.service.ts`, `controllers/admin-user.controller.ts` |
+| Phase 6 — finance: commission rules CRUD, withdrawals approve/reject/paid, driver cash collection, order transactions | **Done** | `modules/admin/services/admin-finance.service.ts`, `controllers/admin-finance.controller.ts` |
+| Phase 6 — settings: business settings, public app config, HTML pages, order reasons, app versions | **Done** | `modules/admin/services/admin-settings.service.ts`, `controllers/admin-settings.controller.ts` |
+| Phase 6 — staff & roles (permission catalogue, CRUD, system-role protection) | **Done** | `modules/admin/services/admin-staff.service.ts`, `controllers/admin-staff.controller.ts` |
+| Phase 6 — catalog CRUD (modules, attributes, brands, vehicle classes, driver vehicle types, document types) | **Done** | `modules/admin/services/admin-catalog-crud.service.ts`, `controllers/admin-catalog-crud.controller.ts` |
+| Phase 6 — marketing (banners, coupons, campaigns + store-join approval, flash sales, wallet bonuses, ad placements, push broadcast) | **Done** | `modules/admin/services/admin-marketing.service.ts`, `controllers/admin-marketing.controller.ts` |
+| Phase 6 — moderation + support (reported listings, review hide, item force-delete, tickets) | **Done** | `modules/admin/services/admin-moderation.service.ts`, `controllers/admin-moderation.controller.ts` |
+| **Phase 6 complete — 105 admin routes, backend compiles clean (0 TS errors, 50 controllers, 67 services).** | Done | — |
+| **Backend (Phases 1-6) complete.** Next: Phase 7 Admin web (Next.js), then vendor app, driver app, customer app updates, payments | Next | — |
 
 Defaults used for §12 when the database was built: the system finds the driver (customer
 does not pick one), cars are inquiry/test-drive only, admin web map = OpenStreetMap,

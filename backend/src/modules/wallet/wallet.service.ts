@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { LoyaltyTransaction, WalletBonus } from '@prisma/client';
+import { WalletBonus, WalletTransaction } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AddFundDto } from './dto/add-fund.dto';
@@ -13,9 +13,9 @@ const PAGE = 10;
  *   GET  /customer/wallet/bonuses       -> FundBonusModel[]
  *   POST /customer/wallet/add-fund       -> { redirect_link }
  *
- * Wallet transactions reuse the shared LoyaltyTransaction ledger (the client shares one
- * TransactionModel across loyalty + wallet). add-fund returns a payment-gateway redirect
- * link; a real provider can back the /wallet/pay route later without changing the contract.
+ * The customer wallet now has its own ledger (WalletTransaction), separate from the
+ * loyalty-point ledger (fixes bug B4). add-fund returns a payment-gateway redirect link
+ * served by the payment module (built in the final phase); the contract is unchanged.
  */
 @Injectable()
 export class WalletService {
@@ -24,7 +24,7 @@ export class WalletService {
     private readonly config: ConfigService,
   ) {}
 
-  private txToWire(t: LoyaltyTransaction): Record<string, unknown> {
+  private txToWire(t: WalletTransaction): Record<string, unknown> {
     return {
       user_id: t.customerId,
       transaction_id: t.transactionId,
@@ -50,8 +50,8 @@ export class WalletService {
       ...(type === 'debit' ? { debit: { gt: 0 } } : {}),
     };
     const [total, rows] = await Promise.all([
-      this.prisma.loyaltyTransaction.count({ where }),
-      this.prisma.loyaltyTransaction.findMany({
+      this.prisma.walletTransaction.count({ where }),
+      this.prisma.walletTransaction.findMany({
         where,
         orderBy: { id: 'desc' },
         skip: (offset - 1) * PAGE,

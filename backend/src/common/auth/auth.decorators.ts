@@ -4,7 +4,7 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Request } from 'express';
-import { AuthUser } from './jwt.strategy';
+import { AuthUser } from './actor.types';
 
 export const IS_PUBLIC = 'isPublic';
 export const IS_OPTIONAL_AUTH = 'isOptionalAuth';

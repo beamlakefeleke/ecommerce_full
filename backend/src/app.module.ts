@@ -5,12 +5,25 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import configuration from './core/config/configuration';
 import { PrismaModule } from './core/prisma/prisma.module';
 import { RedisModule } from './core/redis/redis.module';
+import { StorageModule } from './core/storage/storage.module';
+import { QueueModule } from './core/queue/queue.module';
+import { SettingsModule } from './core/settings/settings.module';
+import { MessagingModule } from './modules/messaging/messaging.module';
+import { DispatchModule } from './modules/dispatch/dispatch.module';
+import { VendorModule } from './modules/vendor/vendor.module';
+import { DeliveryManModule } from './modules/delivery-man/delivery-man.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
+import { ActorGuard } from './common/auth/actor.guard';
+import { PermissionGuard } from './common/auth/permission.guard';
 import { MethodOverrideMiddleware } from './common/middleware/method-override.middleware';
 import { ZoneContextMiddleware } from './common/context/zone-context';
 import { AuthModule } from './modules/auth/auth.module';
 import { AddressModule } from './modules/address/address.module';
+import { ZoneModule } from './modules/zone/zone.module';
+import { CampaignModule } from './modules/campaign/campaign.module';
+import { CommissionModule } from './modules/commission/commission.module';
+import { ReturnsModule } from './modules/returns/returns.module';
 import { BannerModule } from './modules/banner/banner.module';
 import { CartModule } from './modules/cart/cart.module';
 import { CategoryModule } from './modules/category/category.module';
@@ -55,6 +68,10 @@ import { HealthController } from './health.controller';
     }),
     PrismaModule,
     RedisModule,
+    StorageModule,
+    QueueModule,
+    SettingsModule,
+    MessagingModule,
     AuthModule,
     AddressModule,
     BannerModule,
@@ -80,12 +97,22 @@ import { HealthController } from './health.controller';
     SplashModule,
     WalletModule,
     TaxiModule,
+    ZoneModule,
+    CampaignModule,
+    CommissionModule,
+    ReturnsModule,
+    DispatchModule,
+    VendorModule,
+    DeliveryManModule,
+    AdminModule,
   ],
   controllers: [HealthController],
   providers: [
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
-    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // Order matters: authenticate + actor-type check first, then permission check.
+    { provide: APP_GUARD, useClass: ActorGuard },
+    { provide: APP_GUARD, useClass: PermissionGuard },
   ],
 })
 export class AppModule implements NestModule {
