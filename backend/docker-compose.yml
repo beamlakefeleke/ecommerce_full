@@ -1,0 +1,44 @@
+# addismart local infrastructure: PostgreSQL + PostGIS and Redis.
+#
+# A PostgreSQL is already running on the host port 5432 (without PostGIS), so this
+# container is published on 5433 to avoid a clash. The backend's .env points at 5433.
+# Connect pgAdmin to: host localhost, port 5433, user postgres, password root, db addismart.
+#
+#   docker compose up -d        # start
+#   docker compose ps           # status
+#   docker compose logs -f db   # logs
+#   docker compose down         # stop (keeps data)
+#   docker compose down -v      # stop AND delete data
+services:
+  db:
+    # PostGIS bundled with PostgreSQL 16. The `postgis` extension is available out of the
+    # box, so `CREATE EXTENSION postgis` (in the migration) and the shadow DB both work.
+    image: postgis/postgis:16-3.4
+    container_name: addismart-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: root
+      POSTGRES_DB: addismart
+    ports:
+      - '5433:5432'
+    volumes:
+      - addismart_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d addismart']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: addismart-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - addismart_redisdata:/data
+
+volumes:
+  addismart_pgdata:
+  addismart_redisdata:
