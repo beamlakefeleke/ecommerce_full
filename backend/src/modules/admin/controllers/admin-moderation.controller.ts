@@ -64,6 +64,44 @@ export class AdminModerationController {
     return this.svc.permanentlyDeleteItem(u.id, id);
   }
 
+  // item oversight (list / status summary / restore)
+  @Permission(P.ITEM_VIEW) @Get('items')
+  @ApiOperation({ summary: 'All items across stores (filter by status / store / trash)' })
+  @ApiQuery({ name: 'approval_status', required: false })
+  @ApiQuery({ name: 'store_id', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'trash', required: false })
+  @ApiQuery({ name: 'offset', required: false })
+  listItems(
+    @Query('offset', new DefaultValuePipe(1), ParseIntPipe) offset: number,
+    @Query('approval_status') approvalStatus?: string,
+    @Query('store_id') storeId?: string,
+    @Query('search') search?: string,
+    @Query('trash') trash?: string,
+  ) {
+    return this.svc.listItems(
+      {
+        approvalStatus,
+        storeId: storeId ? Number(storeId) : undefined,
+        search,
+        trash: trash === '1',
+      },
+      offset,
+    );
+  }
+
+  @Permission(P.ITEM_VIEW) @Get('items/status-summary')
+  @ApiOperation({ summary: 'Item counts by approval / stock / trash status' })
+  itemStatusSummary() {
+    return this.svc.itemStatusSummary();
+  }
+
+  @Permission(P.ITEM_MANAGE) @Post('items/:id/restore')
+  @ApiOperation({ summary: 'Restore a soft-deleted item from trash' })
+  restoreItem(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) {
+    return this.svc.restoreItem(u.id, id);
+  }
+
   // support tickets
   @Permission(P.SUPPORT_MANAGE) @Get('tickets')
   @ApiOperation({ summary: 'List support tickets' })

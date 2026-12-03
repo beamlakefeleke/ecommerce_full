@@ -23,15 +23,9 @@ export function generateMeta({
   canonical: string;
 }): Metadata {
   return {
-    title: `${title} - Shadcn UI Kit`,
-    description: description,
-    metadataBase: new URL(`https://shadcnuikit.com`),
-    alternates: {
-      canonical: `/dashboard${canonical}`
-    },
-    openGraph: {
-      images: [`https://bundui-images.netlify.app/seo.jpg`]
-    }
+    title: `${title} | addismart Admin`,
+    description,
+    alternates: { canonical: `/dashboard${canonical}` }
   };
 }
 

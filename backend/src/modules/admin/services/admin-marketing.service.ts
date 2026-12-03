@@ -182,7 +182,14 @@ export class AdminMarketingService {
   // ---- campaigns ----
 
   async listCampaigns(): Promise<unknown[]> {
-    const rows = await this.prisma.campaign.findMany({ orderBy: { id: 'desc' } });
+    const rows = await this.prisma.campaign.findMany({
+      orderBy: { id: 'desc' },
+      include: {
+        stores: {
+          include: { store: { select: { id: true, name: true } } },
+        },
+      },
+    });
     return rows.map((c) => ({
       id: c.id,
       title: c.title,
@@ -191,6 +198,11 @@ export class AdminMarketingService {
       available_date_starts: c.availableDateStarts,
       available_date_ends: c.availableDateEnds,
       status: c.status,
+      stores: c.stores.map((s) => ({
+        store_id: s.storeId,
+        store_name: s.store?.name,
+        status: s.status,
+      })),
     }));
   }
 
@@ -375,6 +387,25 @@ export class AdminMarketingService {
   }
 
   // ---- ad placements (admin defines slots + prices) ----
+
+  async listAdPlacements(): Promise<unknown[]> {
+    const rows = await this.prisma.adPlacement.findMany({
+      orderBy: { id: 'asc' },
+      include: { purchases: { where: { status: 'approved' } } },
+    });
+    return rows.map((p) => ({
+      id: p.id,
+      code: p.code,
+      name: p.name,
+      kind: p.kind,
+      price_per_day: Number(p.pricePerDay),
+      max_active_slots: p.maxActiveSlots,
+      min_days: p.minDays,
+      max_days: p.maxDays,
+      active_ads: p.purchases.length,
+      status: p.status,
+    }));
+  }
 
   async upsertAdPlacement(
     adminId: number,

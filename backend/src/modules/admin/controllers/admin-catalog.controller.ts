@@ -92,6 +92,13 @@ export class AdminCatalogController {
   }
 
   @Permission(P.CATEGORY_MANAGE)
+  @Get('categories/:id/attributes')
+  @ApiOperation({ summary: 'Attributes currently assigned to a category' })
+  getCategoryAttributes(@Param('id', ParseIntPipe) id: number) {
+    return this.catalog.categoryAttributes(id);
+  }
+
+  @Permission(P.CATEGORY_MANAGE)
   @Put('categories/:id/attributes')
   @ApiOperation({ summary: 'Set the attributes a category uses' })
   setAttributes(

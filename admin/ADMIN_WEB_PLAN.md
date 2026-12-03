@@ -231,14 +231,14 @@ Groups, each item permission-gated:
 
 | # | Milestone | Content |
 |---|---|---|
-| M0 | Foundation | §1 (BFF, session, API client, Query provider, permissions, shared blocks, menu) + F1 login |
-| M1 | See the business | F2 Dashboard/Reports, F4 Orders list + detail |
-| M2 | Onboarding & ops | F3 Approvals (+ KYC viewer), F4 live board + map (socket) |
-| M3 | Catalog | F5 categories tree, zones, attributes/brands/modules/vehicle-classes/document-types |
-| M4 | Products & users | F6 products/trash/moderation, F7 customers/vendors/drivers |
-| M5 | Money | F8 finance (commission, withdrawals, cash, transactions) |
-| M6 | Growth | F9 marketing, F12 support |
-| M7 | Admin of admins | F10 staff/roles/profile/2FA, F11 settings; delete unused demo dashboards |
+| M0 | Foundation | **Done** — BFF proxy + httpOnly session, login (+2FA step), middleware guard, Query/Session providers, permission-gated sidebar & search, dashboard overview wired to `/admin/dashboard` |
+| M1 | See the business | **Done** — shared DataTable + badges + confirm-dialog; Orders list/detail (timeline, money, parties, override/assign/refund with `<Can>` gates); Reports (range presets, area chart, by-module, top stores/drivers) |
+| M2 | Onboarding & ops | **Done** — Approvals queue + detail with signed-KYC viewer (approve / reject-with-reason / request-info); Live Board (step columns, delay flags); Order Map (Leaflet/OSM, order pins + driver markers). Live data via BFF REST polling (`/admin/orders/live`, 15s) — browser socket deferred because the gateway handshake needs the raw JWT, which the BFF pattern keeps server-side |
+| M3 | Catalog | **Done** — Categories (recursive tree, create/edit/move/delete, per-category attribute assignment — needed a new backend `GET /admin/categories/:id/attributes`, added and backend still compiles clean); Zones (Leaflet click-to-draw polygon editor, create + redraw coverage, shipping charges); Modules (capability flags); Attributes (types, options, filter/variant flags); Brands; Vehicle Classes + driver vehicle types; Document Types |
+| M4 | Products & users | **Done** — Products (status summary, approval/stock filters, search; needed new backend routes `GET /admin/items`, `GET /admin/items/status-summary`, `POST /admin/items/:id/restore` — added, backend compiles clean); Trash (restore / permanent delete, permission-gated); Moderation (reported listings, dismiss/hide-item/action-taken resolution); Customers (block/unblock, wallet + loyalty adjustments with audited reason); Vendors (status filter, suspend/reinstate, store commission override); Drivers (online state, cash-in-hand, suspend/reinstate) |
+| M5 | Money | **Done** — Commission (scope-aware rule editor: global/module/category/store with target pickers; global rule protected from deletion); Withdrawals (status filter, review dialog: approve / reject / mark-paid with transaction ref); Cash Collection (driver list with cash-in-hand, collect dialog with amount/method/reference, over-limit guard); Transactions (per-order money split, store/driver ID filters) |
+| M6 | Growth | **Done** — Banners (image preview, module/zone targeting, live toggle); Coupons (code/discount/coupon types, window, limits, module targeting); Campaigns (cards with store-join approve/reject — backend enriched `listCampaigns` with joins and added `GET /admin/ad-placements`); Flash Sales (item discount windows, admin-created auto-approved); Wallet Bonuses; Ad Placements (slots, price/day, active ad counts); Push broadcast composer (zone-scoped, targeted count). Support: ticket list + detail thread (internal notes, status changes) |
+| M7 | Admin of admins | **Done** — Staff & Roles (two-tab page: staff CRUD with role assignment, role editor with checkbox permission catalogue from `GET /admin/permissions` — system roles protected); Settings (four-tab: business key-value editor, HTML pages with Amharic locale, order reasons, app versions force-update); Profile (identity card with permissions, change password, 2FA setup/enable/disable — backend added `POST /admin/2fa/setup|enable|disable` using the existing TOTP util); `lib/utils.ts` retitled to addismart; `next.config.ts` stripped of demo `assetPrefix` |
 
 Each milestone ends with a short report and a clean `tsc`/`next lint` pass before the next.
 

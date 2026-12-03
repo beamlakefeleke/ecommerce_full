@@ -122,6 +122,10 @@ export class AdminMarketingController {
   }
 
   // ad placements
+  @Permission(P.AD_PLACEMENT_MANAGE) @Get('ad-placements')
+  @ApiOperation({ summary: 'List ad placements and prices' })
+  adPlacements() { return this.svc.listAdPlacements(); }
+
   @Permission(P.AD_PLACEMENT_MANAGE) @Post('ad-placements')
   @ApiOperation({ summary: 'Create/update an ad placement + price' })
   upsertPlacement(

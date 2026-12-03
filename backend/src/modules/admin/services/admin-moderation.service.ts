@@ -129,6 +129,104 @@ export class AdminModerationService {
     return { message: 'Item permanently deleted' };
   }
 
+  /** All items across stores, filterable by approval status, store, search and trash. */
+  async listItems(
+    filter: {
+      approvalStatus?: string;
+      storeId?: number;
+      search?: string;
+      trash?: boolean;
+    },
+    offset: number,
+    limit = 20,
+  ): Promise<Record<string, unknown>> {
+    const where: Prisma.ItemWhereInput = {
+      ...(filter.trash ? { deletedAt: { not: null } } : { deletedAt: null }),
+      ...(filter.approvalStatus
+        ? { approvalStatus: filter.approvalStatus as never }
+        : {}),
+      ...(filter.storeId ? { storeId: filter.storeId } : {}),
+      ...(filter.search
+        ? {
+            OR: [
+              { name: { contains: filter.search, mode: 'insensitive' } },
+              { storeName: { contains: filter.search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.item.count({ where }),
+      this.prisma.item.findMany({
+        where,
+        orderBy: { id: 'desc' },
+        skip: (offset - 1) * limit,
+        take: limit,
+        include: { store: { select: { id: true, name: true } } },
+      }),
+    ]);
+    return {
+      total_size: total,
+      limit: String(limit),
+      offset,
+      data: rows.map((i) => ({
+        id: i.id,
+        name: i.name,
+        image: i.image,
+        price: Number(i.price),
+        discount: Number(i.discount),
+        stock: i.stock,
+        low_stock: i.lowStockThreshold != null && i.stock <= i.lowStockThreshold,
+        status: i.status,
+        approval_status: i.approvalStatus,
+        is_draft: i.isDraft,
+        in_trash: i.deletedAt != null,
+        store: i.store ? { id: i.store.id, name: i.store.name } : null,
+        created_at: i.createdAt,
+      })),
+    };
+  }
+
+  /** Counts by approval / stock / trash — drives the products status board. */
+  async itemStatusSummary(): Promise<Record<string, number>> {
+    const [pending, approved, rejected, drafts, trash, outOfStock, active] =
+      await Promise.all([
+        this.prisma.item.count({ where: { approvalStatus: 'pending', deletedAt: null } }),
+        this.prisma.item.count({ where: { approvalStatus: 'approved', deletedAt: null } }),
+        this.prisma.item.count({ where: { approvalStatus: 'rejected', deletedAt: null } }),
+        this.prisma.item.count({ where: { isDraft: true, deletedAt: null } }),
+        this.prisma.item.count({ where: { deletedAt: { not: null } } }),
+        this.prisma.item.count({ where: { stock: { lte: 0 }, deletedAt: null } }),
+        this.prisma.item.count({ where: { status: true, deletedAt: null } }),
+      ]);
+    return { pending, approved, rejected, drafts, trash, out_of_stock: outOfStock, active };
+  }
+
+  /** Restore an item the vendor moved to trash. */
+  async restoreItem(
+    adminId: number,
+    itemId: number,
+  ): Promise<{ message: string }> {
+    const item = await this.prisma.item.findUnique({ where: { id: itemId } });
+    if (!item) {
+      throw new NotFoundException({
+        message: 'Item not found',
+        errors: [{ code: 'not_found', message: 'Item not found' }],
+      });
+    }
+    await this.prisma.item.update({
+      where: { id: itemId },
+      data: { deletedAt: null, deletedByType: null },
+    });
+    await this.audit.record({
+      adminId,
+      action: 'item.restore',
+      subjectType: 'item',
+      subjectId: itemId,
+    });
+    return { message: 'Item restored' };
+  }
+
   // ---- support tickets ----
 
   async listTickets(

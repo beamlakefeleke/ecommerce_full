@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -8,7 +9,7 @@ import { PrismaService } from '../../../core/prisma/prisma.service';
 import { IssueMeta, TokenService } from '../../auth/services/token.service';
 import { AdminChangePasswordDto, AdminLoginDto } from '../dto/admin-auth.dto';
 import { AdminAuditService } from './admin-audit.service';
-import { verifyTotp } from './totp.util';
+import { generateTotpSecret, totpUri, verifyTotp } from './totp.util';
 
 /**
  * Admin / staff authentication. Verifies the password, then a TOTP code when the account
@@ -128,6 +129,63 @@ export class AdminAuthService {
   async logout(adminId: number): Promise<{ message: string }> {
     await this.tokens.revokeAllFor('admin', adminId);
     return { message: 'Logged out' };
+  }
+
+  /** Begin 2FA enrollment: generate and persist (inactive) secret + provisioning URI. */
+  async setupTwoFactor(adminId: number): Promise<{ secret: string; uri: string }> {
+    const admin = await this.prisma.admin.findUnique({ where: { id: adminId } });
+    if (!admin) throw new UnauthorizedException(this.badCreds());
+    const secret = generateTotpSecret();
+    await this.prisma.admin.update({
+      where: { id: adminId },
+      data: {
+        twoFactorSecret: secret,
+        twoFactorEnabled: false,
+      },
+    });
+    return { secret, uri: totpUri(secret, admin.email) };
+  }
+
+  /** Confirm enrollment with a code; only then does 2FA take effect at login. */
+  async enableTwoFactor(adminId: number, otp: string): Promise<{ message: string }> {
+    const admin = await this.prisma.admin.findUnique({ where: { id: adminId } });
+    if (!admin || !admin.twoFactorSecret) {
+      throw new BadRequestException({
+        message: 'Start the setup first',
+        errors: [{ code: '2fa', message: 'No pending enrollment' }],
+      });
+    }
+    if (!verifyTotp(admin.twoFactorSecret, otp)) {
+      throw new UnauthorizedException({
+        message: 'Invalid two-factor code',
+        errors: [{ code: '2fa', message: 'Invalid code' }],
+      });
+    }
+    await this.prisma.admin.update({
+      where: { id: adminId },
+      data: { twoFactorEnabled: true },
+    });
+    await this.audit.record({ adminId, action: 'admin.2fa_enabled' });
+    return { message: 'Two-factor authentication enabled' };
+  }
+
+  /** Turn 2FA off; requires the account password as proof of control. */
+  async disableTwoFactor(adminId: number, password: string): Promise<{ message: string }> {
+    const admin = await this.prisma.admin.findUnique({ where: { id: adminId } });
+    if (!admin) throw new UnauthorizedException(this.badCreds());
+    const ok = await argon2.verify(admin.password, password);
+    if (!ok) {
+      throw new UnauthorizedException({
+        message: 'Password is incorrect',
+        errors: [{ code: 'password', message: 'Password is incorrect' }],
+      });
+    }
+    await this.prisma.admin.update({
+      where: { id: adminId },
+      data: { twoFactorEnabled: false, twoFactorSecret: null },
+    });
+    await this.audit.record({ adminId, action: 'admin.2fa_disabled' });
+    return { message: 'Two-factor authentication disabled' };
   }
 
   private badCreds(): Prisma.InputJsonObject {

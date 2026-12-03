@@ -21,6 +21,21 @@ export class AdminCatalogService {
 
   // ---- categories (unlimited tree) ----
 
+  async categoryAttributes(categoryId: number): Promise<unknown[]> {
+    const rows = await this.prisma.categoryAttribute.findMany({
+      where: { categoryId },
+      include: { attribute: true },
+      orderBy: { position: 'asc' }
+    });
+    return rows.map((r) => ({
+      attribute_id: r.attributeId,
+      name: r.attribute.name,
+      type: r.attribute.type,
+      is_required: r.isRequired,
+      position: r.position
+    }));
+  }
+
   async categoryTree(moduleId: number | null): Promise<unknown[]> {
     const where: Prisma.CategoryWhereInput = {
       deletedAt: null,

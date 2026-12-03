@@ -50,3 +50,23 @@ export function verifyTotp(
   }
   return false;
 }
+
+/** Generates a fresh base32 secret (10 bytes, 16 chars) for authenticator apps. */
+export function generateTotpSecret(): string {
+  const bytes = Buffer.alloc(10);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let bits = '';
+  for (const b of bytes) bits += b.toString(2).padStart(8, '0');
+  let out = '';
+  for (let i = 0; i + 5 <= bits.length; i += 5) {
+    out += BASE32_ALPHABET[parseInt(bits.slice(i, i + 5), 2)];
+  }
+  return out;
+}
+
+/** otpauth:// provisioning URI the admin web renders as a QR code. */
+export function totpUri(secret: string, account: string, issuer = 'addismart'): string {
+  return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}`;
+}

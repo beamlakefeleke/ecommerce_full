@@ -51,4 +51,31 @@ export class AdminAuthController {
   logout(@CurrentUser() user: AuthUser) {
     return this.auth.logout(user.id);
   }
+
+  @Actor('admin')
+  @ApiBearerAuth()
+  @Post('2fa/setup')
+  @ApiOperation({ summary: 'Start 2FA enrollment (returns secret + otpauth URI)' })
+  setup2fa(@CurrentUser() user: AuthUser) {
+    return this.auth.setupTwoFactor(user.id);
+  }
+
+  @Actor('admin')
+  @ApiBearerAuth()
+  @Post('2fa/enable')
+  @ApiOperation({ summary: 'Confirm 2FA with a code from the authenticator' })
+  enable2fa(@CurrentUser() user: AuthUser, @Body('otp') otp: string) {
+    return this.auth.enableTwoFactor(user.id, otp);
+  }
+
+  @Actor('admin')
+  @ApiBearerAuth()
+  @Post('2fa/disable')
+  @ApiOperation({ summary: 'Turn 2FA off (requires password)' })
+  disable2fa(
+    @CurrentUser() user: AuthUser,
+    @Body() body: { password: string },
+  ) {
+    return this.auth.disableTwoFactor(user.id, body.password);
+  }
 }
